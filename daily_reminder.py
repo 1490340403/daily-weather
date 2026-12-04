@@ -363,12 +363,6 @@ def reminder_fund():
             dates.append(code + "：" + r["date"])
         except Exception as e:
             rows.append({"code": code, "name": code + "（获取失败）", "err": str(e)})
-    try:
-        g = _gold_row()
-        rows.append(g)
-        dates.append("黄金：" + g["date"])
-    except Exception:
-        rows.append({"code": "XAU", "name": "黄金（获取失败）", "err": ""})
 
     th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
     td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
