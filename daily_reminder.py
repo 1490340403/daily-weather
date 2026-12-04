@@ -268,15 +268,20 @@ def reminder_fund():
     name = re.search(r'var fS_name = "([^"]+)"', raw)
     name = name.group(1) if name else FUND_CODE
     nw = json.loads(re.search(r"Data_netWorthTrend\s*=\s*(\[.*?\]);", raw).group(1))
-    ac = json.loads(re.search(r"Data_ACWorthTrend\s*=\s*(\[.*?\]);", raw).group(1))
+
+    # 近一年涨幅：天天基金官方阶段涨幅接口（复权口径，与 APP 显示一致）
+    api_url = ("https://fundmobapi.eastmoney.com/FundMNewApi/FundMNPeriodIncrease"
+               "?FCODE=" + FUND_CODE + "&deviceid=Wap&plat=Wap&product=EFund&version=6.2.8")
+    api_req = urllib.request.Request(api_url, headers={
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0)",
+        "Referer": "https://fund.eastmoney.com/",
+    })
+    periods = json.loads(urllib.request.urlopen(api_req, timeout=20).read().decode("utf-8"))["Datas"]
+    growth = next(float(p["syl"]) for p in periods if p["title"] == "1N")
 
     fmt = lambda ms: datetime.fromtimestamp(ms / 1000, tz=timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
     one_year_ago = nw[-1]["x"] - 365 * 86400 * 1000
     past = [p for p in nw if p["x"] >= one_year_ago]
-
-    # 近一年涨幅：用累计净值（含分红，真实收益）
-    ac_past = [p for p in ac if p[0] >= one_year_ago]
-    growth = (ac_past[-1][1] - ac_past[0][1]) / ac_past[0][1] * 100
 
     # 一年内最低点（单位净值）及当前距最低点的幅度
     low = min(past, key=lambda p: p["y"])
@@ -285,7 +290,7 @@ def reminder_fund():
 
     g_color = "#e0322d" if growth >= 0 else "#2da44e"
     lines = [
-        "<p>近一年涨幅：<span style=\"color:" + g_color + "\">" + ("%+.2f%%" % growth) + "</span>（含分红）</p>",
+        "<p>近一年涨幅：<span style=\"color:" + g_color + "\">" + ("%+.2f%%" % growth) + "</span>（天天基金官方口径）</p>",
         "<p>一年最低点：" + ("%.4f" % low["y"]) + "（" + fmt(low["x"]) + "）</p>",
         "<p>当前净值：" + ("%.4f" % cur) + ("，距最低点 <b>%+.2f%%</b></p>" % off),
         "<p>（净值日期：" + fmt(past[-1]["x"]) + "）</p>",
@@ -322,7 +327,7 @@ def build_message():
         except Exception as e:
             sections.append("<h3>" + fn.__name__ + "</h3><p>获取失败：" + str(e) + "</p>")
     content = "<hr/>".join(sections)
-    title = "📰 " + CITY + "早报 · " + " / ".join(summary)
+    title = "📰 " + CITY + "早报"
     return title, content
 
 
