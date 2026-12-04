@@ -233,8 +233,8 @@ def reminder_weather():
     if nc is not None and wx_desc(nc) != day_desc:
         day_desc += "转" + wx_desc(nc)
         icon += wx_icon(nc)
-    lines.append("📅 今天白天到夜里：" + icon + " " + day_desc + "，🌡️ %d℃～%d℃，"
-                 % (low0, high0) + wx_wind_text(ds, dd) + "。")
+    lines.append("📅 今天白天到夜里：" + icon + " " + day_desc + "，🌡️ %d℃～%d℃。"
+                 % (low0, high0))
 
     # 明天、后天
     for i, label in [(1, "明天"), (2, "后天")]:
@@ -242,7 +242,7 @@ def reminder_weather():
         _, ws, wd = wx_period(h, dates[i], 8, 18)
         code = d["weather_code"][i]
         lines.append("📅 " + label + "：" + wx_icon(code) + " " + wx_desc(code) + "，"
-                     + "🌡️ %d℃～%d℃，" % (lo, hi) + wx_wind_text(ws, wd) + "。")
+                     + "🌡️ %d℃～%d℃。" % (lo, hi))
 
     lines.append("👕 穿衣：" + wx_clothing(low0) + "。")
     body = "<br/>".join(lines)
