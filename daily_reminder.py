@@ -278,23 +278,24 @@ def reminder_custom():
     return "今日待办", body, str(len(items)) + " 条待办"
 
 
-# ---------- 提醒：基金 008163 近一年表现（天天基金，免费无 Key） ----------
-FUND_CODE = "008163"
+# ---------- 提醒：基金表格（天天基金，免费无 Key） ----------
+FUND_CODES = ["008163", "018043", "007721"]
 
-def reminder_fund():
-    url = "https://fund.eastmoney.com/pingzhongdata/" + FUND_CODE + ".js"
-    req = urllib.request.Request(url, headers={
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        "Referer": "https://fund.eastmoney.com/" + FUND_CODE + ".html",
-    })
+def _fund_row(code):
+    """抓单只基金：名称 / 昨日涨幅 / 近一年涨幅(官方口径) / 一年最低 / 距最低。"""
+    req = urllib.request.Request(
+        "https://fund.eastmoney.com/pingzhongdata/" + code + ".js", headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+            "Referer": "https://fund.eastmoney.com/" + code + ".html",
+        })
     raw = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="replace")
     name = re.search(r'var fS_name = "([^"]+)"', raw)
-    name = name.group(1) if name else FUND_CODE
+    name = name.group(1) if name else code
     nw = json.loads(re.search(r"Data_netWorthTrend\s*=\s*(\[.*?\]);", raw).group(1))
 
     # 近一年涨幅：天天基金官方阶段涨幅接口（复权口径，与 APP 显示一致）
     api_url = ("https://fundmobapi.eastmoney.com/FundMNewApi/FundMNPeriodIncrease"
-               "?FCODE=" + FUND_CODE + "&deviceid=Wap&plat=Wap&product=EFund&version=6.2.8")
+               "?FCODE=" + code + "&deviceid=Wap&plat=Wap&product=EFund&version=6.2.8")
     api_req = urllib.request.Request(api_url, headers={
         "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0)",
         "Referer": "https://fund.eastmoney.com/",
@@ -302,31 +303,60 @@ def reminder_fund():
     periods = json.loads(urllib.request.urlopen(api_req, timeout=20).read().decode("utf-8"))["Datas"]
     growth = next(float(p["syl"]) for p in periods if p["title"] == "1N")
 
-    fmt = lambda ms: datetime.fromtimestamp(ms / 1000, tz=timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    fmt = lambda ms: datetime.fromtimestamp(ms / 1000, tz=timezone(timedelta(hours=8))).strftime("%m-%d")
     one_year_ago = nw[-1]["x"] - 365 * 86400 * 1000
     past = [p for p in nw if p["x"] >= one_year_ago]
 
-    # 一年内最低点（单位净值）及当前距最低点的幅度
+    # 昨日涨幅（最新净值日的涨跌幅）、一年最低点、距最低点
+    chg = float(past[-1].get("equityReturn") or 0)
     low = min(past, key=lambda p: p["y"])
-    cur = past[-1]["y"]
-    off = (cur - low["y"]) / low["y"] * 100
+    off = (past[-1]["y"] - low["y"]) / low["y"] * 100
+    return {"code": code, "name": name, "chg": chg, "growth": growth,
+            "low": low["y"], "low_date": fmt(low["x"]), "date": fmt(past[-1]["x"]), "off": off}
 
-    g_color = "#e0322d" if growth >= 0 else "#2da44e"
-    lines = [
-        "<p>近一年涨幅：<span style=\"color:" + g_color + "\">" + ("%+.2f%%" % growth) + "</span>（天天基金官方口径）</p>",
-        "<p>一年最低点：" + ("%.4f" % low["y"]) + "（" + fmt(low["x"]) + "）</p>",
-        "<p>当前净值：" + ("%.4f" % cur) + ("，距最低点 <b>%+.2f%%</b></p>" % off),
-        "<p>（净值日期：" + fmt(past[-1]["x"]) + "）</p>",
-    ]
-    body = "".join(lines)
-    return "基金 " + FUND_CODE + " · " + name, body, FUND_CODE + " 近一年 " + ("%+.2f%%" % growth)
+
+def _fund_cell(v):
+    color = "#e0322d" if v > 0 else ("#2da44e" if v < 0 else "#888888")
+    return "<span style=\"color:" + color + "\">" + ("%+.2f%%" % v) + "</span>"
+
+def reminder_fund():
+    rows, dates = [], []
+    for code in FUND_CODES:
+        try:
+            r = _fund_row(code)
+            rows.append(r)
+            dates.append(code + "：" + r["date"])
+        except Exception as e:
+            rows.append({"code": code, "name": code + "（获取失败）", "err": str(e)})
+
+    th = "<th style=\"border:1px solid #ddd;padding:4px 6px;\">%s</th>"
+    td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
+    small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
+    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "近一年", "一年最低", "距最低"]) + "</tr>"
+    trs = []
+    for r in rows:
+        if "err" in r:
+            trs.append("<tr>" + "".join(td % x for x in [r["name"], "-", "-", "-", "-"]) + "</tr>")
+            continue
+        cells = [
+            r["name"] + "<br/>" + small % r["code"],
+            _fund_cell(r["chg"]),
+            _fund_cell(r["growth"]),
+            ("%.4f" % r["low"]) + "<br/>" + small % r["low_date"],
+            "<b>" + _fund_cell(r["off"]) + "</b>",
+        ]
+        trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
+    table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
+             "<thead>" + head + "</thead><tbody>" + "".join(trs) + "</tbody></table>")
+    note = "<p style=\"color:#999;font-size:12px;\">净值日期　" + "　|　".join(dates) + "（QDII 基金有 1~2 天延迟）</p>"
+    return "基金", table + note, str(len(rows)) + " 只基金"
 
 
 # 开关列表：想加 AQI / 待办，把对应函数名加进来即可
 REMINDERS = [
     reminder_us_indices,   # 三大美股指数（仅标题摘要，正文不显示）
     reminder_weather,      # 开封天气
-    reminder_fund,         # 基金 008163 近一年表现
+    reminder_fund,         # 基金表格（008163/018043/007721）
     # reminder_aqi,        # 可选：空气质量
     # reminder_custom,     # 可选：自定义待办
 ]
