@@ -355,12 +355,11 @@ def _gold_row():
 
 
 def reminder_fund():
-    rows, dates = [], []
+    rows = []
     for code in FUND_CODES:
         try:
             r = _fund_row(code)
             rows.append(r)
-            dates.append(code + "：" + r["date"])
         except Exception as e:
             rows.append({"code": code, "name": code + "（获取失败）", "err": str(e)})
 
@@ -374,7 +373,7 @@ def reminder_fund():
             trs.append("<tr>" + "".join(td % x for x in [r["name"], "-", "-", "-", "-"]) + "</tr>")
             continue
         cells = [
-            r["name"] + "<br/>" + small % r["code"],
+            r["name"] + "<br/>" + small % (r["code"] + " · " + r["date"]),
             _fund_cell(r["chg"]),
             "<b>" + _fund_cell(r["off"]) + "</b>",
             _fund_cell(r["growth"]),
@@ -383,8 +382,7 @@ def reminder_fund():
         trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
     table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
              "<thead>" + head + "</thead><tbody>" + "".join(trs) + "</tbody></table>")
-    note = "<p style=\"color:#999;font-size:12px;\">净值日期　" + "　|　".join(dates) + "（QDII 基金有 1~2 天延迟）</p>"
-    return "基金", table + note, str(len(rows)) + " 只基金"
+    return "基金", table, str(len(rows)) + " 只基金"
 
 
 # ---------- 提醒：金价（新浪财经，免费无 Key） ----------
