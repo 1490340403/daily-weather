@@ -387,11 +387,45 @@ def reminder_fund():
     return "基金", table + note, str(len(rows)) + " 只基金"
 
 
+# ---------- 提醒：金价（新浪财经，免费无 Key） ----------
+def reminder_gold():
+    data = get_sina(["gds_AUTD", "hf_XAU"])
+    lines, briefs = [], []
+
+    au = data.get("gds_AUTD")          # 上海黄金交易所 Au(T+D)，元/克
+    if au and len(au) > 8 and float(au[0] or 0) > 0:
+        price, prev = float(au[0]), float(au[7])
+        pct = (price / prev - 1) * 100 if prev else 0
+        color = "#e0322d" if pct >= 0 else "#2da44e"
+        arrow = "▲" if pct >= 0 else "▼"
+        lines.append("<p>上海金 Au(T+D)：<span style=\"color:" + color + "\">"
+                     + ("%.2f" % price) + " 元/克　" + arrow + " " + ("%+.2f%%" % pct)
+                     + "</span></p>")
+        briefs.append(("%+.2f%%" % pct) + "（元/克）")
+
+    xau = data.get("hf_XAU")           # 伦敦金现，美元/盎司
+    if xau and len(xau) > 8 and float(xau[0] or 0) > 0:
+        price, prev = float(xau[0]), float(xau[7])
+        pct = (price / prev - 1) * 100 if prev else 0
+        color = "#e0322d" if pct >= 0 else "#2da44e"
+        arrow = "▲" if pct >= 0 else "▼"
+        lines.append("<p>伦敦金现：<span style=\"color:" + color + "\">"
+                     + ("%.2f" % price) + " 美元/盎司　" + arrow + " " + ("%+.2f%%" % pct)
+                     + "</span></p>")
+        briefs.append(("%+.2f%%" % pct) + "（美元/盎司）")
+
+    if not lines:
+        return None
+    body = "".join(lines)
+    return "💰 金价", body, "金价 " + " / ".join(briefs)
+
+
 # 开关列表：想加 AQI / 待办，把对应函数名加进来即可
 REMINDERS = [
     reminder_us_indices,   # 三大美股指数（仅标题摘要，正文不显示）
     reminder_weather,      # 开封天气
     reminder_fund,         # 基金表格（008163/018043/007721）
+    reminder_gold,         # 金价（上海金 + 伦敦金现）
     # reminder_aqi,        # 可选：空气质量
     # reminder_custom,     # 可选：自定义待办
 ]
