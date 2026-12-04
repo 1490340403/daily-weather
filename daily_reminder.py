@@ -292,8 +292,6 @@ def _fund_row(code):
     name = re.search(r'var fS_name = "([^"]+)"', raw)
     name = name.group(1) if name else code
     nw = json.loads(re.search(r"Data_netWorthTrend\s*=\s*(\[.*?\]);", raw).group(1))
-    ac = json.loads(re.search(r"Data_ACWorthTrend\s*=\s*(\[.*?\]);", raw).group(1))
-    acm = {a[0]: a[1] for a in ac}
 
     # 近一年涨幅：天天基金官方阶段涨幅接口（复权口径，与 APP 显示一致）
     api_url = ("https://fundmobapi.eastmoney.com/FundMNewApi/FundMNPeriodIncrease"
@@ -304,6 +302,8 @@ def _fund_row(code):
     })
     periods = json.loads(urllib.request.urlopen(api_req, timeout=20).read().decode("utf-8"))["Datas"]
     growth = next(float(p["syl"]) for p in periods if p["title"] == "1N")
+    g3 = [p for p in periods if p["title"] == "3N"]
+    growth3 = float(g3[0]["syl"]) if g3 and g3[0]["syl"] else None
 
     fmt = lambda ms: datetime.fromtimestamp(ms / 1000, tz=timezone(timedelta(hours=8))).strftime("%m-%d")
     one_year_ago = nw[-1]["x"] - 365 * 86400 * 1000
@@ -314,30 +314,8 @@ def _fund_row(code):
     low = min(past, key=lambda p: p["y"])
     off = (past[-1]["y"] - low["y"]) / low["y"] * 100
 
-    # 分红金额由累计净值差分推算：r_d = 累计分红增量
-    divs = []
-    for i in range(1, len(nw)):
-        d = nw[i]["x"]
-        inc = (acm.get(d) or 0) - (acm.get(nw[i - 1]["x"]) or 0)
-        div = inc - (nw[i]["y"] - nw[i - 1]["y"])
-        if div > 0.0005:
-            divs.append((d, div, nw[i]["y"]))
-
-    # 复权区间涨幅（分红再投资），已用官方近一年数据校验一致
-    def adj_growth(days):
-        end = nw[-1]["x"]
-        start = end - days * 86400000
-        p0 = [p for p in nw if p["x"] >= start][0]
-        g = nw[-1]["y"] / p0["y"]
-        for d, r, px in divs:
-            if p0["x"] < d <= end:
-                g *= (1 + r / px)
-        return (g - 1) * 100
-
-    growth10 = adj_growth(3650)
-    ten_full = (nw[-1]["x"] - nw[0]["x"]) >= 3650 * 86400000   # 是否有满 10 年数据
-    return {"code": code, "name": name, "chg": chg, "growth": growth, "growth10": growth10,
-            "ten_full": ten_full, "low": low["y"], "date": fmt(past[-1]["x"]), "off": off}
+    return {"code": code, "name": name, "chg": chg, "growth": growth, "growth3": growth3,
+            "low": low["y"], "date": fmt(past[-1]["x"]), "off": off}
 
 
 def _fund_cell(v):
@@ -357,20 +335,17 @@ def reminder_fund():
     th = "<th style=\"border:1px solid #ddd;padding:4px 6px;\">%s</th>"
     td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
     small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
-    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "近一年", "近10年", "一年最低", "距最低"]) + "</tr>"
+    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "近一年", "近3年", "一年最低", "距最低"]) + "</tr>"
     trs = []
-    ten_note = False
     for r in rows:
         if "err" in r:
             trs.append("<tr>" + "".join(td % x for x in [r["name"], "-", "-", "-", "-", "-"]) + "</tr>")
             continue
-        if not r["ten_full"]:
-            ten_note = True
         cells = [
             r["name"] + "<br/>" + small % r["code"],
             _fund_cell(r["chg"]),
             _fund_cell(r["growth"]),
-            _fund_cell(r["growth10"]),
+            _fund_cell(r["growth3"]) if r["growth3"] is not None else "-",
             ("%.4f" % r["low"]),
             "<b>" + _fund_cell(r["off"]) + "</b>",
         ]
@@ -378,8 +353,6 @@ def reminder_fund():
     table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
              "<thead>" + head + "</thead><tbody>" + "".join(trs) + "</tbody></table>")
     note = "<p style=\"color:#999;font-size:12px;\">净值日期　" + "　|　".join(dates) + "（QDII 基金有 1~2 天延迟）</p>"
-    if ten_note:
-        note += "<p style=\"color:#999;font-size:12px;\">成立不足10年的基金，近10年列显示成立以来涨幅（分红再投资口径）</p>"
     return "基金", table + note, str(len(rows)) + " 只基金"
 
 
