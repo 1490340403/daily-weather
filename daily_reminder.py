@@ -333,21 +333,20 @@ def reminder_fund():
         except Exception as e:
             rows.append({"code": code, "name": code + "（获取失败）", "err": str(e)})
 
-    th = "<th style=\"border:1px solid #ddd;padding:4px 6px;\">%s</th>"
+    th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
     td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
     small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
-    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "近一年", "近3年", "一年最低", "距最低"]) + "</tr>"
+    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "近一年", "近3年", "距最低"]) + "</tr>"
     trs = []
     for r in rows:
         if "err" in r:
-            trs.append("<tr>" + "".join(td % x for x in [r["name"], "-", "-", "-", "-", "-"]) + "</tr>")
+            trs.append("<tr>" + "".join(td % x for x in [r["name"], "-", "-", "-", "-"]) + "</tr>")
             continue
         cells = [
             r["name"] + "<br/>" + small % r["code"],
             _fund_cell(r["chg"]),
             _fund_cell(r["growth"]),
             _fund_cell(r["growth3"]) if r["growth3"] is not None else "-",
-            ("%.4f" % r["low"]),
             "<b>" + _fund_cell(r["off"]) + "</b>",
         ]
         trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
