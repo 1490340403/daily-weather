@@ -14,6 +14,7 @@
 """
 import os
 import re
+import time
 import json
 import urllib.request
 import urllib.parse
@@ -28,9 +29,18 @@ if not TOKEN:
     raise SystemExit("请设置环境变量 PUSHPLUS_TOKEN")
 
 
-def get_json(url):
-    with urllib.request.urlopen(url, timeout=20) as r:
-        return json.loads(r.read().decode("utf-8"))
+def get_json(url, retries=3):
+    """带重试的 GET：云端共享 IP 偶发被限流/超时，重试 3 次。"""
+    last = None
+    for i in range(retries):
+        try:
+            with urllib.request.urlopen(url, timeout=20) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception as e:
+            last = e
+            if i < retries - 1:
+                time.sleep(2 + i * 2)
+    raise last
 
 
 def get_sina(codes):
@@ -51,8 +61,21 @@ def get_sina(codes):
 
 
 # ---------- 公共：城市坐标（天气需要） ----------
+# 常用城市写死坐标，避免每次运行都调地理编码接口（海外服务器上易被限流）
+CITY_COORDS = {
+    "开封": (34.7971, 114.3074),
+    "北京": (39.9042, 116.4074),
+    "郑州": (34.7466, 113.6254),
+    "上海": (31.2304, 121.4737),
+    "广州": (23.1291, 113.2644),
+    "深圳": (22.5431, 114.0579),
+    "杭州": (30.2741, 120.1551),
+    "成都": (30.5728, 104.0668),
+}
 LAT = LON = None
-if CITY:
+if CITY in CITY_COORDS:
+    LAT, LON = CITY_COORDS[CITY]
+elif CITY:
     geo_url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode(
         {"name": CITY, "count": 1, "language": "zh", "format": "json"}
     )
