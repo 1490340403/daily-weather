@@ -255,10 +255,50 @@ def reminder_custom():
     return "今日待办", body, str(len(items)) + " 条待办"
 
 
+# ---------- 提醒：基金 008163 近一年表现（天天基金，免费无 Key） ----------
+FUND_CODE = "008163"
+
+def reminder_fund():
+    url = "https://fund.eastmoney.com/pingzhongdata/" + FUND_CODE + ".js"
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "Referer": "https://fund.eastmoney.com/" + FUND_CODE + ".html",
+    })
+    raw = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="replace")
+    name = re.search(r'var fS_name = "([^"]+)"', raw)
+    name = name.group(1) if name else FUND_CODE
+    nw = json.loads(re.search(r"Data_netWorthTrend\s*=\s*(\[.*?\]);", raw).group(1))
+    ac = json.loads(re.search(r"Data_ACWorthTrend\s*=\s*(\[.*?\]);", raw).group(1))
+
+    fmt = lambda ms: datetime.fromtimestamp(ms / 1000, tz=timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    one_year_ago = nw[-1]["x"] - 365 * 86400 * 1000
+    past = [p for p in nw if p["x"] >= one_year_ago]
+
+    # 近一年涨幅：用累计净值（含分红，真实收益）
+    ac_past = [p for p in ac if p[0] >= one_year_ago]
+    growth = (ac_past[-1][1] - ac_past[0][1]) / ac_past[0][1] * 100
+
+    # 一年内最低点（单位净值）及当前距最低点的幅度
+    low = min(past, key=lambda p: p["y"])
+    cur = past[-1]["y"]
+    off = (cur - low["y"]) / low["y"] * 100
+
+    g_color = "#e0322d" if growth >= 0 else "#2da44e"
+    lines = [
+        "<p>近一年涨幅：<span style=\"color:" + g_color + "\">" + ("%+.2f%%" % growth) + "</span>（含分红）</p>",
+        "<p>一年最低点：" + ("%.4f" % low["y"]) + "（" + fmt(low["x"]) + "）</p>",
+        "<p>当前净值：" + ("%.4f" % cur) + ("，距最低点 <b>%+.2f%%</b></p>" % off),
+        "<p>（净值日期：" + fmt(past[-1]["x"]) + "）</p>",
+    ]
+    body = "".join(lines)
+    return "基金 " + FUND_CODE + " · " + name, body, FUND_CODE + " 近一年 " + ("%+.2f%%" % growth)
+
+
 # 开关列表：想加 AQI / 待办，把对应函数名加进来即可
 REMINDERS = [
     reminder_us_indices,   # 三大美股指数（仅标题摘要，正文不显示）
     reminder_weather,      # 开封天气
+    reminder_fund,         # 基金 008163 近一年表现
     # reminder_aqi,        # 可选：空气质量
     # reminder_custom,     # 可选：自定义待办
 ]
