@@ -323,6 +323,37 @@ def _fund_cell(v):
     color = "#e0322d" if v >= 0 else "#2da44e"
     return "<span style=\"color:" + color + "\">" + ("%+.2f%%" % v) + "</span>"
 
+def _gold_row():
+    """黄金（伦敦金现）：无分红，涨幅用日线收盘价直接计算。"""
+    req = urllib.request.Request(
+        "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/"
+        "GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAU", headers={
+            "User-Agent": "Mozilla/5.0",
+            "Referer": "https://finance.sina.com.cn",
+        })
+    raw = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="replace")
+    data = json.loads(re.search(r"\((\[.*\])\)", raw).group(1))
+    closes = [(d["date"], float(d["close"])) for d in data if d.get("close")]
+
+    last_date, last = closes[-1]
+    chg = (last / closes[-2][1] - 1) * 100
+
+    def growth_since(days):
+        from datetime import date as _date
+        y, m, dd = map(int, last_date.split("-"))
+        end = _date(y, m, dd)
+        past = [c for c in closes
+                if (end - _date(*map(int, c[0].split("-")))).days <= days]
+        return (last / past[0][1] - 1) * 100, past
+
+    growth, past = growth_since(365)
+    growth3, _ = growth_since(365 * 3)
+    low = min(past, key=lambda c: c[1])
+    off = (last / low[1] - 1) * 100
+    return {"code": "XAU", "name": "黄金", "chg": chg, "growth": growth, "growth3": growth3,
+            "date": last_date[5:], "off": off}
+
+
 def reminder_fund():
     rows, dates = [], []
     for code in FUND_CODES:
@@ -332,6 +363,12 @@ def reminder_fund():
             dates.append(code + "：" + r["date"])
         except Exception as e:
             rows.append({"code": code, "name": code + "（获取失败）", "err": str(e)})
+    try:
+        g = _gold_row()
+        rows.append(g)
+        dates.append("黄金：" + g["date"])
+    except Exception:
+        rows.append({"code": "XAU", "name": "黄金（获取失败）", "err": ""})
 
     th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
     td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
