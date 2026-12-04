@@ -336,7 +336,7 @@ def reminder_fund():
     th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
     td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
     small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
-    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "近一年", "近3年", "距最低"]) + "</tr>"
+    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "距最低", "近一年", "近3年"]) + "</tr>"
     trs = []
     for r in rows:
         if "err" in r:
@@ -345,9 +345,9 @@ def reminder_fund():
         cells = [
             r["name"] + "<br/>" + small % r["code"],
             _fund_cell(r["chg"]),
+            "<b>" + _fund_cell(r["off"]) + "</b>",
             _fund_cell(r["growth"]),
             _fund_cell(r["growth3"]) if r["growth3"] is not None else "-",
-            "<b>" + _fund_cell(r["off"]) + "</b>",
         ]
         trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
     table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
