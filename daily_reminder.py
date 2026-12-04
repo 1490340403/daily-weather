@@ -280,6 +280,7 @@ def reminder_custom():
 
 # ---------- 提醒：基金表格（天天基金，免费无 Key） ----------
 FUND_CODES = ["008163", "018043", "007721"]
+FUND_NAMES = {"008163": "南方红利50", "018043": "天弘纳指", "007721": "天弘标普"}  # 表格显示简称；未配置的用全名
 
 def _fund_row(code):
     """抓单只基金：名称 / 昨日涨幅 / 近一年(官方) / 近10年(复权自算) / 一年最低 / 距最低。"""
@@ -290,7 +291,7 @@ def _fund_row(code):
         })
     raw = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="replace")
     name = re.search(r'var fS_name = "([^"]+)"', raw)
-    name = name.group(1) if name else code
+    name = FUND_NAMES.get(code) or (name.group(1) if name else code)
     nw = json.loads(re.search(r"Data_netWorthTrend\s*=\s*(\[.*?\]);", raw).group(1))
 
     # 近一年涨幅：天天基金官方阶段涨幅接口（复权口径，与 APP 显示一致）
