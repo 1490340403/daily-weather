@@ -316,7 +316,7 @@ def _fund_row(code):
 
 
 def _fund_cell(v):
-    color = "#e0322d" if v > 0 else ("#2da44e" if v < 0 else "#888888")
+    color = "#e0322d" if v >= 0 else "#2da44e"
     return "<span style=\"color:" + color + "\">" + ("%+.2f%%" % v) + "</span>"
 
 def reminder_fund():
@@ -342,7 +342,7 @@ def reminder_fund():
             r["name"] + "<br/>" + small % r["code"],
             _fund_cell(r["chg"]),
             _fund_cell(r["growth"]),
-            ("%.4f" % r["low"]) + "<br/>" + small % r["low_date"],
+            ("%.4f" % r["low"]),
             "<b>" + _fund_cell(r["off"]) + "</b>",
         ]
         trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
