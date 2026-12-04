@@ -233,8 +233,8 @@ def reminder_weather():
     if nc is not None and wx_desc(nc) != day_desc:
         day_desc += "转" + wx_desc(nc)
         icon += wx_icon(nc)
-    lines.append("📅 今天白天到夜里：" + icon + " " + day_desc + "，" + wx_wind_text(ds, dd)
-                 + "，🌡️ 最高气温%d℃，最低气温%d℃。" % (high0, low0))
+    lines.append("📅 今天白天到夜里：" + icon + " " + day_desc + "，🌡️ %d℃～%d℃，"
+                 % (low0, high0) + wx_wind_text(ds, dd) + "。")
 
     # 明天、后天
     for i, label in [(1, "明天"), (2, "后天")]:
@@ -242,7 +242,7 @@ def reminder_weather():
         _, ws, wd = wx_period(h, dates[i], 8, 18)
         code = d["weather_code"][i]
         lines.append("📅 " + label + "：" + wx_icon(code) + " " + wx_desc(code) + "，"
-                     + wx_wind_text(ws, wd) + "，🌡️ %d℃～%d℃。" % (lo, hi))
+                     + "🌡️ %d℃～%d℃，" % (lo, hi) + wx_wind_text(ws, wd) + "。")
 
     lines.append("👕 穿衣：" + wx_clothing(low0) + "。")
     body = "<br/>".join(lines)
@@ -373,7 +373,7 @@ def reminder_fund():
     th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
     td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
     small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
-    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "距最低", "近一年", "近3年"]) + "</tr>"
+    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "距最低(一年内)", "近一年", "近3年"]) + "</tr>"
     trs = []
     for r in rows:
         if "err" in r:
