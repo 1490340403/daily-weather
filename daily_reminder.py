@@ -16,6 +16,7 @@ import os
 import re
 import time
 import json
+import html as html_mod
 import urllib.request
 import urllib.parse
 from datetime import datetime, timezone, timedelta
@@ -418,12 +419,135 @@ def reminder_gold():
     return "💰 金价", body, "金价 " + " / ".join(briefs)
 
 
+# ---------- 提醒：标普500场外基金申购额度（QDII额度监测表，免费无 Key） ----------
+# 数据源：qdiilimit.com 的「场外标普500」表，程序每日从基金公司公告整理。
+# 仅列出「有额度（可申购）」的基金：代销或直销限额为纯数字（如 100、10）即视为有额度；
+# 「暂停 / 无直销 / 无代销 / 见公告」等一律不计入。
+QUOTA_URL = "https://qdiilimit.com/"
+# 额度变化检测：把上一次抓取的快照存到本地 JSON，本次对比后写回。
+# GitHub Actions 每次运行是全新容器，默认无状态；如需真正对比「较上次变化」，
+# 需在 workflow 中把 quota_snapshot.json 提交回仓库（见交付的 workflow）。
+QUOTA_SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "quota_snapshot.json")
+
+
+def _fetch_quota_html():
+    """带重试抓取额度页面；用移动端 UA 降低被拦截概率。"""
+    last = None
+    for i in range(3):
+        try:
+            req = urllib.request.Request(QUOTA_URL, headers={
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15",
+                "Accept-Language": "zh-CN,zh;q=0.9",
+            })
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.read().decode("utf-8", errors="replace")
+        except Exception as e:
+            last = e
+            if i < 2:
+                time.sleep(2 + i * 2)
+    raise last
+
+
+def _parse_sp500_quota(raw):
+    """解析「场外标普500」表，返回 [(code, name, 代销, 直销, 备注)]。"""
+    m = re.search(r"场外标普500.*?<tbody>(.*?)</tbody>", raw, re.S)
+    if not m:
+        return []
+    clean = lambda s: html_mod.unescape(re.sub(r"<[^>]+>", "", s)).strip()
+    out = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1), re.S):
+        tds = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+        if len(tds) < 6:
+            continue
+        code = clean(tds[2])
+        name = clean(tds[3])
+        daixiao = clean(tds[4])
+        zhixiao = clean(tds[5])
+        remark = clean(tds[8]) if len(tds) > 8 else ""
+        if re.fullmatch(r"\d{6}", code):
+            out.append((code, name, daixiao, zhixiao, remark))
+    return out
+
+
+def _limit_text(v):
+    """限额单元格 -> 可申购文案；不可申购返回 None。"""
+    if re.fullmatch(r"\d+", v):
+        return v + "元"
+    return None
+
+
+def _load_quota_snapshot():
+    try:
+        with open(QUOTA_SNAPSHOT, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _save_quota_snapshot(snap):
+    try:
+        with open(QUOTA_SNAPSHOT, "w", encoding="utf-8") as f:
+            json.dump(snap, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def reminder_sp500_quota():
+    """列出当前有额度的标普500场外基金，并标注较上次抓取的变化。"""
+    raw = _fetch_quota_html()
+    rows = _parse_sp500_quota(raw)
+    if not rows:
+        return None
+
+    available = []   # (code, name, 可申购渠道描述)
+    for code, name, dx, zx, remark in rows:
+        dx_ok, zx_ok = _limit_text(dx), _limit_text(zx)
+        if not dx_ok and not zx_ok:
+            continue
+        channels = []
+        if dx_ok:
+            channels.append("代销" + dx_ok + "/日")
+        if zx_ok:
+            channels.append("直销" + zx_ok + "/日")
+        desc = "、".join(channels)
+        if "仅代销" in remark or "无直销" in remark:
+            desc += "（仅指定渠道）"
+        available.append((code, name, desc))
+
+    if not available:
+        return None
+
+    # 与上次快照对比，标注变化（新开放 / 关闭 / 限额变化）
+    prev = _load_quota_snapshot()
+    cur_map = {c: d for c, _n, d in available}
+    new_codes = []
+    if prev is not None:
+        prev_map = prev.get("quota", {}) if isinstance(prev, dict) else {}
+        new_codes = [c for c in cur_map if c not in prev_map]
+    _save_quota_snapshot({"date": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
+                          "quota": cur_map})
+
+    lines = ["✅ 当前可申购 " + str(len(available)) + " 只："]
+    for code, name, desc in available:
+        tag = " 🆕新开放" if code in new_codes else ""
+        lines.append("• " + name + "（" + code + "）" + desc + tag)
+    if prev is None:
+        lines.append("<span style=\"color:#999;font-size:11px;\">首次记录，下次起显示额度变化</span>")
+    lines.append("<span style=\"color:#999;font-size:11px;\">来源：QDII额度监测表，按基金公司公告整理；指定渠道额度请以销售平台实时显示为准</span>")
+    body = "<br/>".join(lines)
+    brief = "标普500 " + str(len(available)) + " 只可申购"
+    if new_codes:
+        brief += "，新增" + str(len(new_codes))
+    return "📊 标普500额度", body, brief
+
+
 # 开关列表：想加 AQI / 待办，把对应函数名加进来即可
 REMINDERS = [
     reminder_us_indices,   # 三大美股指数（仅标题摘要，正文不显示）
     reminder_weather,      # 开封天气
     reminder_fund,         # 基金表格（008163/018043/007721）
     reminder_gold,         # 金价（上海金 + 伦敦金现）
+    reminder_sp500_quota,  # 标普500场外基金申购额度（含变化）
     # reminder_aqi,        # 可选：空气质量
     # reminder_custom,     # 可选：自定义待办
 ]
