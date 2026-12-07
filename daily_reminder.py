@@ -464,8 +464,8 @@ QUOTA_SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "quota
 # 依据：QDII额度日报 2026-11-20 用户实查确认（022523 腾讯理财通/腾安，截至 12-05 未变）。
 # 注意：渠道为临时安排，可能随公告变化，以销售平台实时显示为准。
 SPECIFIC_CHANNELS = {
-    "022523": "腾讯理财通（腾安基金）",
-    "022525": "京东金融、腾讯理财通（腾安基金）",   # 天弘纳指D，备用
+    "022523": "腾讯理财通",
+    "022525": "京东金融、腾讯理财通",   # 天弘纳指D，备用
 }
 
 
@@ -617,7 +617,7 @@ def reminder_sp500_quota():
     for code, short, dx, zx, only, src_date in available:
         tag = " 🆕" if code in new_codes else ""
         note = SPECIFIC_CHANNELS.get(code, "仅指定渠道") if only else "—"
-        code_line = code + (" · 限额生效 " + src_date if src_date else "")
+        code_line = code
         rt = rt_map.get(code)
         if rt is None:
             realtime = "⚪未知"
