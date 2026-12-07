@@ -21,6 +21,12 @@ import urllib.request
 import urllib.parse
 from datetime import datetime, timezone, timedelta
 
+# 强制实时抓取：所有行情/天气/基金/额度请求都带 no-cache 头，
+# 避免云端共享出口的 CDN / 代理返回旧缓存。脚本本身不做任何数据缓存，
+# 每次运行都向数据源重新请求（GitHub Actions 每次也是全新容器）。
+NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache", "Expires": "0"}
+
 CITY = os.environ.get("CITY", "开封").strip() or "开封"
 TOKEN = os.environ.get("PUSHPLUS_TOKEN", "").strip()
 TOPIC = os.environ.get("PUSHPLUS_TOPIC", "").strip()   # 群组编码；留空=一对一推送给自己
@@ -35,7 +41,8 @@ def get_json(url, retries=3):
     last = None
     for i in range(retries):
         try:
-            with urllib.request.urlopen(url, timeout=20) as r:
+            req = urllib.request.Request(url, headers=dict(NO_CACHE))
+            with urllib.request.urlopen(req, timeout=20) as r:
                 return json.loads(r.read().decode("utf-8"))
         except Exception as e:
             last = e
@@ -47,10 +54,10 @@ def get_json(url, retries=3):
 def get_sina(codes):
     """一次请求抓多个新浪代码，返回 {code: 字段列表}。"""
     url = "https://hq.sinajs.cn/list=" + ",".join(codes)
-    req = urllib.request.Request(url, headers={
+    req = urllib.request.Request(url, headers=dict(NO_CACHE, **{
         "User-Agent": "Mozilla/5.0",
         "Referer": "https://finance.sina.com.cn",
-    })
+    }))
     with urllib.request.urlopen(req, timeout=20) as r:
         text = r.read().decode("gbk", errors="replace")
     out = {}
@@ -286,10 +293,10 @@ FUND_NAMES = {"008163": "南方红利50", "018043": "天弘纳指", "007721": "�
 def _fund_row(code):
     """抓单只基金：名称 / 昨日涨幅 / 近一年(官方) / 近10年(复权自算) / 一年最低 / 距最低。"""
     req = urllib.request.Request(
-        "https://fund.eastmoney.com/pingzhongdata/" + code + ".js", headers={
+        "https://fund.eastmoney.com/pingzhongdata/" + code + ".js", headers=dict(NO_CACHE, **{
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
             "Referer": "https://fund.eastmoney.com/" + code + ".html",
-        })
+        }))
     raw = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="replace")
     name = re.search(r'var fS_name = "([^"]+)"', raw)
     name = FUND_NAMES.get(code) or (name.group(1) if name else code)
@@ -298,10 +305,10 @@ def _fund_row(code):
     # 近一年涨幅：天天基金官方阶段涨幅接口（复权口径，与 APP 显示一致）
     api_url = ("https://fundmobapi.eastmoney.com/FundMNewApi/FundMNPeriodIncrease"
                "?FCODE=" + code + "&deviceid=Wap&plat=Wap&product=EFund&version=6.2.8")
-    api_req = urllib.request.Request(api_url, headers={
+    api_req = urllib.request.Request(api_url, headers=dict(NO_CACHE, **{
         "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0)",
         "Referer": "https://fund.eastmoney.com/",
-    })
+    }))
     periods = json.loads(urllib.request.urlopen(api_req, timeout=20).read().decode("utf-8"))["Datas"]
     growth = next(float(p["syl"]) for p in periods if p["title"] == "1N")
     g3 = [p for p in periods if p["title"] == "3N"]
@@ -328,10 +335,10 @@ def _gold_row():
     """黄金（伦敦金现）：无分红，涨幅用日线收盘价直接计算。"""
     req = urllib.request.Request(
         "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/"
-        "GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAU", headers={
+        "GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAU", headers=dict(NO_CACHE, **{
             "User-Agent": "Mozilla/5.0",
             "Referer": "https://finance.sina.com.cn",
-        })
+        }))
     raw = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="replace")
     data = json.loads(re.search(r"\((\[.*\])\)", raw).group(1))
     closes = [(d["date"], float(d["close"])) for d in data if d.get("close")]
@@ -387,9 +394,24 @@ def reminder_fund():
 
 
 # ---------- 提醒：金价（新浪财经，免费无 Key） ----------
+def _gold_stamp(arr):
+    """从新浪行情字段提取数据日期时间：索引12=日期 YYYY-MM-DD，索引6=时间 HH:MM:SS。"""
+    if not arr or len(arr) <= 12:
+        return ""
+    d = arr[12].strip()
+    t = arr[6].strip() if len(arr) > 6 else ""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+        return ""
+    stamp = d[5:]                       # MM-DD
+    if re.fullmatch(r"\d{2}:\d{2}:\d{2}", t):
+        stamp += " " + t[:5]            # HH:MM
+    return stamp
+
+
 def reminder_gold():
     data = get_sina(["gds_AUTD", "hf_XAU"])
     lines, briefs = [], []
+    small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
 
     au = data.get("gds_AUTD")          # 上海黄金交易所 Au(T+D)，元/克
     if au and len(au) > 8 and float(au[0] or 0) > 0:
@@ -397,9 +419,11 @@ def reminder_gold():
         pct = (price / prev - 1) * 100 if prev else 0
         color = "#e0322d" if pct >= 0 else "#2da44e"
         arrow = "▲" if pct >= 0 else "▼"
+        stamp = _gold_stamp(au)
+        stamp_html = ("<br/>" + small % ("数据 " + stamp)) if stamp else ""
         lines.append("<p>上海金 Au(T+D)：<span style=\"color:" + color + "\">"
                      + ("%.2f" % price) + " 元/克　" + arrow + " " + ("%+.2f%%" % pct)
-                     + "</span></p>")
+                     + "</span>" + stamp_html + "</p>")
         briefs.append(("%+.2f%%" % pct) + "（元/克）")
 
     xau = data.get("hf_XAU")           # 伦敦金现，美元/盎司
@@ -408,9 +432,11 @@ def reminder_gold():
         pct = (price / prev - 1) * 100 if prev else 0
         color = "#e0322d" if pct >= 0 else "#2da44e"
         arrow = "▲" if pct >= 0 else "▼"
+        stamp = _gold_stamp(xau)
+        stamp_html = ("<br/>" + small % ("数据 " + stamp)) if stamp else ""
         lines.append("<p>伦敦金现：<span style=\"color:" + color + "\">"
                      + ("%.2f" % price) + " 美元/盎司　" + arrow + " " + ("%+.2f%%" % pct)
-                     + "</span></p>")
+                     + "</span>" + stamp_html + "</p>")
         briefs.append(("%+.2f%%" % pct) + "（美元/盎司）")
 
     if not lines:
@@ -444,10 +470,10 @@ def _fetch_quota_html():
     last = None
     for i in range(3):
         try:
-            req = urllib.request.Request(QUOTA_URL, headers={
+            req = urllib.request.Request(QUOTA_URL, headers=dict(NO_CACHE, **{
                 "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15",
                 "Accept-Language": "zh-CN,zh;q=0.9",
-            })
+            }))
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.read().decode("utf-8", errors="replace")
         except Exception as e:
