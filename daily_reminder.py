@@ -404,7 +404,7 @@ def _gold_stamp(arr):
         return ""
     stamp = d[5:]                       # MM-DD
     if re.fullmatch(r"\d{2}:\d{2}:\d{2}", t):
-        stamp += " " + t[:5]            # HH:MM
+        stamp += " " + t                # HH:MM:SS（精确到秒，体现实时）
     return stamp
 
 
@@ -420,7 +420,7 @@ def reminder_gold():
         color = "#e0322d" if pct >= 0 else "#2da44e"
         arrow = "▲" if pct >= 0 else "▼"
         stamp = _gold_stamp(au)
-        stamp_html = ("<br/>" + small % ("数据 " + stamp)) if stamp else ""
+        stamp_html = ("<br/>" + small % ("实时 " + stamp)) if stamp else ""
         lines.append("<p>上海金 Au(T+D)：<span style=\"color:" + color + "\">"
                      + ("%.2f" % price) + " 元/克　" + arrow + " " + ("%+.2f%%" % pct)
                      + "</span>" + stamp_html + "</p>")
@@ -433,7 +433,7 @@ def reminder_gold():
         color = "#e0322d" if pct >= 0 else "#2da44e"
         arrow = "▲" if pct >= 0 else "▼"
         stamp = _gold_stamp(xau)
-        stamp_html = ("<br/>" + small % ("数据 " + stamp)) if stamp else ""
+        stamp_html = ("<br/>" + small % ("实时 " + stamp)) if stamp else ""
         lines.append("<p>伦敦金现：<span style=\"color:" + color + "\">"
                      + ("%.2f" % price) + " 美元/盎司　" + arrow + " " + ("%+.2f%%" % pct)
                      + "</span>" + stamp_html + "</p>")
@@ -450,6 +450,10 @@ def reminder_gold():
 # 仅列出「有额度（可申购）」的基金：代销或直销限额为纯数字（如 100、10）即视为有额度；
 # 「暂停 / 无直销 / 无代销 / 见公告」等一律不计入。
 QUOTA_URL = "https://qdiilimit.com/"
+# 实时校验：天天基金官方接口，返回该平台此刻能否申购（BUY / SGZT / SGZTMARK）。
+# qdiilimit 是每日整理的公告表（非逐秒行情），用此接口校验"当前是否真的能买"。
+EM_INFO_URL = ("https://fundmobapi.eastmoney.com/FundMNewApi/FundMNBasicInformation"
+               "?FCODE={code}&deviceid=Wap&plat=Wap&product=EFund&version=6.2.8")
 # 额度变化检测：把上一次抓取的快照存到本地 JSON，本次对比后写回。
 # GitHub Actions 每次运行是全新容器，默认无状态；如需真正对比「较上次变化」，
 # 需在 workflow 中把 quota_snapshot.json 提交回仓库（见交付的 workflow）。
@@ -481,6 +485,28 @@ def _fetch_quota_html():
             if i < 2:
                 time.sleep(2 + i * 2)
     raise last
+
+
+def _fetch_em_realtime(code):
+    """天天基金官方实时申购状态：返回 dict(BUY, SGZT, SGZTMARK, MAXSG, MINSG) 或 None。
+    失败返回 None（容错，不影响主表）。"""
+    last = None
+    for i in range(2):
+        try:
+            req = urllib.request.Request(EM_INFO_URL.format(code=code), headers=dict(NO_CACHE, **{
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0)",
+                "Referer": "https://fund.eastmoney.com/",
+            }))
+            raw = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", errors="replace")
+            d = json.loads(raw).get("Datas") or {}
+            return {"BUY": bool(d.get("BUY")), "SGZT": str(d.get("SGZT") or ""),
+                    "SGZTMARK": str(d.get("SGZTMARK") or ""),
+                    "MAXSG": str(d.get("MAXSG") or ""), "MINSG": str(d.get("MINSG") or "")}
+        except Exception as e:
+            last = e
+            if i == 0:
+                time.sleep(1)
+    return None
 
 
 def _parse_sp500_quota(raw):
@@ -574,20 +600,42 @@ def reminder_sp500_quota():
     _save_quota_snapshot({"date": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
                           "quota": cur_map})
 
+    # 实时校验：逐只查天天基金官方接口，判断"此刻能否真的买"。
+    # 注意：专属渠道额度（如天弘D-腾讯理财通）在天天基金查不到，BUY=False 属正常，
+    # 不能据此判为关闭——用 only 标记区分。
+    rt_map = {}
+    for code, *_ in available:
+        rt_map[code] = _fetch_em_realtime(code)
+
+    now_str = datetime.now(timezone(timedelta(hours=8))).strftime("%m-%d %H:%M:%S")
+
     th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
     td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
     small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
-    head = "<tr>" + "".join(th % t for t in ["基金", "代销", "直销", "备注"]) + "</tr>"
+    head = "<tr>" + "".join(th % t for t in ["基金", "代销", "直销", "备注", "实时"]) + "</tr>"
     trs = []
     for code, short, dx, zx, only, src_date in available:
         tag = " 🆕" if code in new_codes else ""
         note = SPECIFIC_CHANNELS.get(code, "仅指定渠道") if only else "—"
         code_line = code + (" · 限额生效 " + src_date if src_date else "")
+        rt = rt_map.get(code)
+        if rt is None:
+            realtime = "⚪未知"
+        elif only:
+            # 专属渠道额度：天天基金 BUY=False 不代表关闭，标注为渠道专属
+            realtime = "🟡渠道专属"
+        elif rt["BUY"]:
+            # 实时可买：优先用接口给出的每单上限文案
+            cap = re.search(r"上限\s*(\d+)", rt["SGZTMARK"])
+            realtime = "🟢可买" + ((" " + cap.group(1) + "元") if cap else "")
+        else:
+            realtime = "🔴" + (rt["SGZT"] or "暂停")
         cells = [
             short + tag + "<br/>" + small % code_line,
             dx if dx else "—",
             zx if zx else "—",
             note,
+            realtime,
         ]
         trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
     table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
@@ -596,7 +644,8 @@ def reminder_sp500_quota():
     lines = ["✅ 当前可申购 " + str(len(available)) + " 只（单位：元/日）：", table]
     if prev is None:
         lines.append("<span style=\"color:#999;font-size:11px;\">首次记录，下次起显示额度变化</span>")
-    lines.append("<span style=\"color:#999;font-size:11px;\">来源：QDII额度监测表，按基金公司公告整理；「指定渠道」为临时安排，是否可买请以销售平台实时显示为准</span>")
+    lines.append("<span style=\"color:#999;font-size:11px;\">实时状态抓取时刻：" + now_str
+                 + "（天天基金官方接口）；额度表按基金公司公告每日整理，🟡渠道专属以销售平台实时显示为准</span>")
     body = "<br/>".join(lines)
     brief = "标普500 " + str(len(available)) + " 只可申购"
     if new_codes:
