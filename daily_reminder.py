@@ -522,7 +522,7 @@ def reminder_sp500_quota():
     if not rows:
         return None
 
-    # available: (code, 简称, 代销文案, 直销文案, 是否仅指定渠道)
+    # available: (code, 简称, 代销文案, 直销文案, 是否仅指定渠道, 数据来源日期)
     available = []
     for code, name, dx, zx, remark in rows:
         dx_ok, zx_ok = _limit_text(dx), _limit_text(zx)
@@ -530,14 +530,17 @@ def reminder_sp500_quota():
             continue
         short = _short_quota_name(name)
         only = ("仅代销" in remark or "无直销" in remark)
-        available.append((code, short, dx_ok, zx_ok, only))
+        # 额度来源日期：取备注里最新的公告日期（MM-DD 展示）
+        dates = re.findall(r"\d{4}-\d{2}-\d{2}", remark)
+        src_date = dates[-1][5:] if dates else ""
+        available.append((code, short, dx_ok, zx_ok, only, src_date))
 
     if not available:
         return None
 
     # 与上次快照对比，标注变化（新开放）
     prev = _load_quota_snapshot()
-    cur_map = {c: (d or "") + "|" + (z or "") for c, _s, d, z, _o in available}
+    cur_map = {c: (d or "") + "|" + (z or "") for c, _s, d, z, _o, _dt in available}
     new_codes = []
     if prev is not None:
         prev_map = prev.get("quota", {}) if isinstance(prev, dict) else {}
@@ -550,11 +553,12 @@ def reminder_sp500_quota():
     small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
     head = "<tr>" + "".join(th % t for t in ["基金", "代销", "直销", "备注"]) + "</tr>"
     trs = []
-    for code, short, dx, zx, only in available:
+    for code, short, dx, zx, only, src_date in available:
         tag = " 🆕" if code in new_codes else ""
         note = SPECIFIC_CHANNELS.get(code, "仅指定渠道") if only else "—"
+        code_line = code + (" · 数据源 " + src_date if src_date else "")
         cells = [
-            short + tag + "<br/>" + small % code,
+            short + tag + "<br/>" + small % code_line,
             dx if dx else "—",
             zx if zx else "—",
             note,
