@@ -445,57 +445,6 @@ def reminder_gold():
     return "💰 金价", body, "金价 " + " / ".join(briefs)
 
 
-# ---------- 提醒：VIX 恐慌指数（新浪财经，免费无 Key） ----------
-def _vix_mood(v):
-    """VIX 点位 -> 市场情绪解读（恐慌指数越高市场越恐慌）。"""
-    if v < 15:
-        return "市场平静（贪婪区间）"
-    if v < 20:
-        return "情绪正常"
-    if v < 25:
-        return "波动加大，谨慎观察"
-    if v < 30:
-        return "恐慌升温"
-    return "极度恐慌"
-
-
-def reminder_vix():
-    """VIX 恐慌指数现货：点位 + 涨跌幅 + 情绪解读 + 数据日期。"""
-    data = get_sina(["znb_VIX"])
-    arr = data.get("znb_VIX")
-    if not arr or len(arr) < 3:
-        return None
-    try:
-        val = float(arr[1])
-        pct = float(arr[2])
-    except (ValueError, TypeError):
-        return None
-    if val <= 0:
-        return None
-
-    color = "#e0322d" if pct >= 0 else "#2da44e"
-    arrow = "▲" if pct >= 0 else "▼"
-    mood = _vix_mood(val)
-
-    d = arr[6].strip() if len(arr) > 6 else ""
-    t = arr[7].strip() if len(arr) > 7 else ""
-    stamp = ""
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
-        stamp = d[5:]
-        if re.fullmatch(r"\d{2}:\d{2}:\d{2}", t):
-            stamp += " " + t[:5]
-    stamp_html = ("<br/><span style=\"color:#999;font-size:11px;\">数据 "
-                  + stamp + "（美股最近交易日收盘）</span>") if stamp else ""
-
-    body = ("<p>VIX恐慌指数：<span style=\"color:" + color + "\">"
-            + ("%.2f" % val) + "　" + arrow + " " + ("%+.2f%%" % pct)
-            + "</span></p>"
-            + "<p><span style=\"color:#555;font-size:12px;\">市场情绪："
-            + mood + "</span></p>" + stamp_html)
-    brief = "VIX " + ("%.2f" % val) + "（" + ("%+.2f%%" % pct) + "）"
-    return "😨 VIX恐慌指数", body, brief
-
-
 # ---------- 提醒：标普500场外基金申购额度（QDII额度监测表，免费无 Key） ----------
 # 数据源：qdiilimit.com 的「场外标普500」表，程序每日从基金公司公告整理。
 # 仅列出「有额度（可申购）」的基金：代销或直销限额为纯数字（如 100、10）即视为有额度；
@@ -662,7 +611,6 @@ REMINDERS = [
     reminder_fund,         # 基金表格（008163/018043/007721）
     reminder_sp500_quota,  # 标普500场外基金申购额度（含变化）
     reminder_gold,         # 金价（上海金 + 伦敦金现）
-    reminder_vix,          # VIX恐慌指数（含市场情绪解读）
     # reminder_aqi,        # 可选：空气质量
     # reminder_custom,     # 可选：自定义待办
 ]
