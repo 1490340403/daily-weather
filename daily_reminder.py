@@ -664,6 +664,29 @@ REMINDERS = [
     # reminder_custom,     # 可选：自定义待办
 ]
 
+# ---------- 工作日判断（周末/法定节假日不推送，调休补班日照常推送） ----------
+# timor.tech 免费节假日接口，返回 type：0=工作日 1=周末 2=法定节假日 3=调休补班
+# 只用工作日(0)和调休补班(3)推送；周末(1)、法定节假日(2)跳过。
+WORKDAY_URL = "https://timor.tech/api/holiday/info/{date}"
+FORCE_PUSH = os.environ.get("FORCE_PUSH", "").strip() == "1"   # 手动测试可强制推送
+
+
+def is_workday():
+    """今天（北京时间）是否应推送。接口异常时返回 True（宁可多推，不漏推），
+    避免节假日接口故障导致正常工作日收不到日报。"""
+    if FORCE_PUSH:
+        return True
+    today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    try:
+        req = urllib.request.Request(WORKDAY_URL.format(date=today),
+                                     headers=dict(NO_CACHE, **{"User-Agent": "Mozilla/5.0"}))
+        r = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8"))
+        t = r.get("type", {}).get("type")
+        return t in (0, 3)   # 0 工作日, 3 调休补班
+    except Exception:
+        return True
+
+
 # ---------- 聚合与推送（通用逻辑，一般不用改） ----------
 def build_message():
     """返回 (title, html_content)，供 main 推送或测试调用。"""
@@ -690,6 +713,9 @@ def build_message():
 
 
 def main():
+    if not is_workday():
+        print("今日非工作日（周末/法定节假日），跳过推送")
+        return
     title, content = build_message()
     payload = {
         "token": TOKEN, "title": title, "content": content, "template": "html",
