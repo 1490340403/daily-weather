@@ -476,6 +476,20 @@ def _limit_text(v):
     return None
 
 
+def _short_quota_name(name):
+    """基金全名简写为「公司+标普[等权]+份额」，如 天弘标普500发起(QDII-FOF)D -> 天弘标普D。"""
+    m = re.match(r"^([^标]{1,4})标普", name)
+    company = m.group(1) if m else name[:2]
+    eq = "等权" if "等权重" in name else ""
+    share = ""
+    for p in (r"([ACDEI])人民币$", r"人民币([ACDEI])$", r"([ACDEI])$"):
+        sm = re.search(p, name)
+        if sm:
+            share = sm.group(1)
+            break
+    return company + "标普" + eq + share
+
+
 def _load_quota_snapshot():
     try:
         with open(QUOTA_SNAPSHOT, "r", encoding="utf-8") as f:
@@ -493,33 +507,28 @@ def _save_quota_snapshot(snap):
 
 
 def reminder_sp500_quota():
-    """列出当前有额度的标普500场外基金，并标注较上次抓取的变化。"""
+    """以表格列出当前有额度的标普500场外基金（简称+渠道+限额），并标注较上次的变化。"""
     raw = _fetch_quota_html()
     rows = _parse_sp500_quota(raw)
     if not rows:
         return None
 
-    available = []   # (code, name, 可申购渠道描述)
+    # available: (code, 简称, 代销文案, 直销文案, 是否仅指定渠道)
+    available = []
     for code, name, dx, zx, remark in rows:
         dx_ok, zx_ok = _limit_text(dx), _limit_text(zx)
         if not dx_ok and not zx_ok:
             continue
-        channels = []
-        if dx_ok:
-            channels.append("代销" + dx_ok + "/日")
-        if zx_ok:
-            channels.append("直销" + zx_ok + "/日")
-        desc = "、".join(channels)
-        if "仅代销" in remark or "无直销" in remark:
-            desc += "（仅指定渠道）"
-        available.append((code, name, desc))
+        short = _short_quota_name(name)
+        only = ("仅代销" in remark or "无直销" in remark)
+        available.append((code, short, dx_ok, zx_ok, only))
 
     if not available:
         return None
 
-    # 与上次快照对比，标注变化（新开放 / 关闭 / 限额变化）
+    # 与上次快照对比，标注变化（新开放）
     prev = _load_quota_snapshot()
-    cur_map = {c: d for c, _n, d in available}
+    cur_map = {c: (d or "") + "|" + (z or "") for c, _s, d, z, _o in available}
     new_codes = []
     if prev is not None:
         prev_map = prev.get("quota", {}) if isinstance(prev, dict) else {}
@@ -527,10 +536,25 @@ def reminder_sp500_quota():
     _save_quota_snapshot({"date": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
                           "quota": cur_map})
 
-    lines = ["✅ 当前可申购 " + str(len(available)) + " 只："]
-    for code, name, desc in available:
-        tag = " 🆕新开放" if code in new_codes else ""
-        lines.append("• " + name + "（" + code + "）" + desc + tag)
+    th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
+    td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
+    small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
+    head = "<tr>" + "".join(th % t for t in ["基金", "代销", "直销", "备注"]) + "</tr>"
+    trs = []
+    for code, short, dx, zx, only in available:
+        tag = " 🆕" if code in new_codes else ""
+        note = "仅指定渠道" if only else "—"
+        cells = [
+            short + tag + "<br/>" + small % code,
+            dx if dx else "—",
+            zx if zx else "—",
+            note,
+        ]
+        trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
+    table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
+             "<thead>" + head + "</thead><tbody>" + "".join(trs) + "</tbody></table>")
+
+    lines = ["✅ 当前可申购 " + str(len(available)) + " 只（单位：元/日）：", table]
     if prev is None:
         lines.append("<span style=\"color:#999;font-size:11px;\">首次记录，下次起显示额度变化</span>")
     lines.append("<span style=\"color:#999;font-size:11px;\">来源：QDII额度监测表，按基金公司公告整理；指定渠道额度请以销售平台实时显示为准</span>")
