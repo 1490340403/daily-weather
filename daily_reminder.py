@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""每日早报推送：北京时间每天早上，一条消息包含
+"""每日早报/晚报推送：北京时间每天早7点与晚8点，一条消息包含
   1) 纳指 + 标普500 + 道指 涨跌（新浪财经，免费无 Key）
   2) 开封天气（Open-Meteo，免费无 Key）
 结果经 PushPlus 推送到微信。
@@ -447,7 +447,9 @@ def build_message():
         except Exception as e:
             sections.append("<h3>" + fn.__name__ + "</h3><p>获取失败：" + str(e) + "</p>")
     content = "<hr/>".join(sections)
-    title = "📰 " + CITY + "早报"
+    # 按北京时间自动区分早报/晚报：早7点=早报，晚8点=晚报
+    label = "早报" if now_bj.hour < 12 else "晚报"
+    title = "📰 " + CITY + label
     return title, content
 
 

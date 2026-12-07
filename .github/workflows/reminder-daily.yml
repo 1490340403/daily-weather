@@ -1,9 +1,11 @@
-name: 开封早报（天气 + 纳指 + 标普500）
+name: 开封早报/晚报（天气 + 纳指 + 标普500）
 
 on:
   schedule:
-    # GitHub Actions 用 UTC；北京时间 07:00 = UTC 前一天 23:00
+    # GitHub Actions 用 UTC；北京时间 07:00 = UTC 前一天 23:00（早报）
     - cron: '0 23 * * *'
+    # 北京时间 20:00 = UTC 当天 12:00（晚报）
+    - cron: '0 12 * * *'
   workflow_dispatch:
 
 jobs:
@@ -14,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: 运行早报推送
+      - name: 运行早报/晚报推送
         env:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           PUSHPLUS_TOPIC: ${{ secrets.PUSHPLUS_TOPIC }}
