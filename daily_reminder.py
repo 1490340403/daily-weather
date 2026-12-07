@@ -522,7 +522,7 @@ def reminder_sp500_quota():
     if not rows:
         return None
 
-    # available: (code, 简称, 代销文案, 直销文案, 是否仅指定渠道, 数据来源日期)
+    # available: (code, 简称, 代销文案, 直销文案, 是否仅指定渠道, 额度生效日期)
     available = []
     for code, name, dx, zx, remark in rows:
         dx_ok, zx_ok = _limit_text(dx), _limit_text(zx)
@@ -530,7 +530,7 @@ def reminder_sp500_quota():
             continue
         short = _short_quota_name(name)
         only = ("仅代销" in remark or "无直销" in remark)
-        # 额度来源日期：取备注里最新的公告日期（MM-DD 展示）
+        # 额度生效日期：取备注里最新的公告日期（MM-DD 展示）
         dates = re.findall(r"\d{4}-\d{2}-\d{2}", remark)
         src_date = dates[-1][5:] if dates else ""
         available.append((code, short, dx_ok, zx_ok, only, src_date))
@@ -556,7 +556,7 @@ def reminder_sp500_quota():
     for code, short, dx, zx, only, src_date in available:
         tag = " 🆕" if code in new_codes else ""
         note = SPECIFIC_CHANNELS.get(code, "仅指定渠道") if only else "—"
-        code_line = code + (" · 数据源 " + src_date if src_date else "")
+        code_line = code + (" · 限额生效 " + src_date if src_date else "")
         cells = [
             short + tag + "<br/>" + small % code_line,
             dx if dx else "—",
