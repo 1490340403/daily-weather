@@ -664,9 +664,9 @@ REMINDERS = [
     # reminder_custom,     # 可选：自定义待办
 ]
 
-# ---------- 工作日判断（周末/法定节假日不推送，调休补班日照常推送） ----------
+# ---------- 工作日判断（仅工作日推送；周末/法定节假日/调休补班日均跳过） ----------
 # timor.tech 免费节假日接口，返回 type：0=工作日 1=周末 2=法定节假日 3=调休补班
-# 只用工作日(0)和调休补班(3)推送；周末(1)、法定节假日(2)跳过。
+# 仅 type=0（工作日）推送；周末(1)、法定节假日(2)、调休补班(3) 一律跳过。
 WORKDAY_URL = "https://timor.tech/api/holiday/info/{date}"
 FORCE_PUSH = os.environ.get("FORCE_PUSH", "").strip() == "1"   # 手动测试可强制推送
 
@@ -682,7 +682,7 @@ def is_workday():
                                      headers=dict(NO_CACHE, **{"User-Agent": "Mozilla/5.0"}))
         r = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8"))
         t = r.get("type", {}).get("type")
-        return t in (0, 3)   # 0 工作日, 3 调休补班
+        return t == 0   # 仅 0 工作日推送；1周末/2法定节假日/3调休补班 均跳过
     except Exception:
         return True
 
