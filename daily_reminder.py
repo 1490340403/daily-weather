@@ -429,6 +429,15 @@ QUOTA_URL = "https://qdiilimit.com/"
 # 需在 workflow 中把 quota_snapshot.json 提交回仓库（见交付的 workflow）。
 QUOTA_SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "quota_snapshot.json")
 
+# 指定渠道映射：QDII 额度紧张时，基金公司常把额度只开放给个别代销渠道。
+# 数据源 qdiilimit.com 的备注只写「仅代销·无直销」，不含具体渠道名，故在此维护。
+# 依据：QDII额度日报 2026-11-20 用户实查确认（022523 腾讯理财通/腾安，截至 12-05 未变）。
+# 注意：渠道为临时安排，可能随公告变化，以销售平台实时显示为准。
+SPECIFIC_CHANNELS = {
+    "022523": "腾讯理财通（腾安基金）",
+    "022525": "京东金融、腾讯理财通（腾安基金）",   # 天弘纳指D，备用
+}
+
 
 def _fetch_quota_html():
     """带重试抓取额度页面；用移动端 UA 降低被拦截概率。"""
@@ -543,7 +552,7 @@ def reminder_sp500_quota():
     trs = []
     for code, short, dx, zx, only in available:
         tag = " 🆕" if code in new_codes else ""
-        note = "仅指定渠道" if only else "—"
+        note = SPECIFIC_CHANNELS.get(code, "仅指定渠道") if only else "—"
         cells = [
             short + tag + "<br/>" + small % code,
             dx if dx else "—",
@@ -557,7 +566,7 @@ def reminder_sp500_quota():
     lines = ["✅ 当前可申购 " + str(len(available)) + " 只（单位：元/日）：", table]
     if prev is None:
         lines.append("<span style=\"color:#999;font-size:11px;\">首次记录，下次起显示额度变化</span>")
-    lines.append("<span style=\"color:#999;font-size:11px;\">来源：QDII额度监测表，按基金公司公告整理；指定渠道额度请以销售平台实时显示为准</span>")
+    lines.append("<span style=\"color:#999;font-size:11px;\">来源：QDII额度监测表，按基金公司公告整理；「指定渠道」为临时安排，是否可买请以销售平台实时显示为准</span>")
     body = "<br/>".join(lines)
     brief = "标普500 " + str(len(available)) + " 只可申购"
     if new_codes:
