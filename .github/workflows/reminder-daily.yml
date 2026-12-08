@@ -2,20 +2,36 @@ name: 开封早报/晚报（天气 + 纳指 + 标普500）
 
 on:
   schedule:
-    # GitHub Actions 用 UTC。官方建议避开整点（整点为高负载时段，调度可能延迟数小时）。
-    # 早报：UTC 22:53 = 北京时间次日 06:53（错开整点，尽量贴近早7点）
-    - cron: '53 22 * * *'
-    # 晚报：UTC 11:53 = 北京时间当日 19:53（错开整点，尽量贴近晚8点）
-    - cron: '53 11 * * *'
+    # GitHub Actions 用 UTC，且官方不保证 schedule 一定触发（高负载时会延迟或跳过）。
+    # 因此早/晚各配 3 个错峰触发点：主点 + 两个备用点，全部避开整点。
+    # 脚本内按「北京时间日期 + 班次」去重，主点已推送时备用点自动跳过，不会重复打扰。
+    # 早报（北京时间 06:53 / 07:08 / 07:23）：
+    - cron: '53 22 * * *'   # UTC 22:53 -> 北京次日 06:53（主点）
+    - cron: '08 23 * * *'   # UTC 23:08 -> 北京次日 07:08（备用1）
+    - cron: '23 23 * * *'   # UTC 23:23 -> 北京次日 07:23（备用2）
+    # 晚报（北京时间 19:53 / 20:08 / 20:23）：
+    - cron: '53 11 * * *'   # UTC 11:53 -> 北京当日 19:53（主点）
+    - cron: '08 12 * * *'   # UTC 12:08 -> 北京当日 20:08（备用1）
+    - cron: '23 12 * * *'   # UTC 12:23 -> 北京当日 20:23（备用2）
   workflow_dispatch:
+    inputs:
+      force:
+        description: '强制推送（忽略工作日与去重判断）'
+        required: false
+        default: 'false'
+        type: boolean
 
-# 允许把额度快照提交回仓库，供下次运行对比「额度变化」
+# 允许把额度快照、推送状态提交回仓库，供下次运行对比变化与去重
 permissions:
   contents: write
 
 jobs:
   push:
     runs-on: ubuntu-latest
+    # 同一时刻只允许一个运行，避免多个触发点并发导致重复推送或提交冲突
+    concurrency:
+      group: daily-reminder
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,17 +42,21 @@ jobs:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           PUSHPLUS_TOPIC: ${{ secrets.PUSHPLUS_TOPIC }}
           CITY: 开封
+          FORCE_PUSH: ${{ github.event.inputs.force == 'true' && '1' || '' }}
         run: python daily_reminder.py
-      - name: 保存额度快照供下次对比变化
+      - name: 保存额度快照与推送状态
         # 即使提交失败也不影响已完成的微信推送
         continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add quota_snapshot.json
+          # 逐文件判断：git add 带多个路径时，任一不存在会整体失败，导致状态漏提交
+          for f in quota_snapshot.json push_state.json; do
+            if [ -f "$f" ]; then git add -f "$f"; fi
+          done
           if git diff --cached --quiet; then
-            echo "额度无变化，跳过提交"
+            echo "额度与推送状态均无变化，跳过提交"
           else
-            git commit -m "chore: 更新标普500额度快照"
+            git commit -m "chore: 更新标普500额度快照与推送状态"
             git push
           fi
