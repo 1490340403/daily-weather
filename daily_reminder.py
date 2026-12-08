@@ -673,10 +673,14 @@ FORCE_PUSH = os.environ.get("FORCE_PUSH", "").strip() == "1"   # 手动测试可
 
 def is_workday():
     """今天（北京时间）是否应推送。接口异常时返回 True（宁可多推，不漏推），
-    避免节假日接口故障导致正常工作日收不到日报。"""
+    避免节假日接口故障导致正常工作日收不到日报。
+    周末用本地星期直接判定（不调接口），既省调用，也避免接口限流时误推。"""
     if FORCE_PUSH:
         return True
-    today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    now = datetime.now(timezone(timedelta(hours=8)))
+    if now.weekday() >= 5:      # 周六=5 / 周日=6，含调休补班日，一律不推
+        return False
+    today = now.strftime("%Y-%m-%d")
     try:
         req = urllib.request.Request(WORKDAY_URL.format(date=today),
                                      headers=dict(NO_CACHE, **{"User-Agent": "Mozilla/5.0"}))
@@ -685,6 +689,51 @@ def is_workday():
         return t == 0   # 仅 0 工作日推送；1周末/2法定节假日/3调休补班 均跳过
     except Exception:
         return True
+
+
+# ---------- 当日班次去重（配合 workflow 冗余 cron） ----------
+# GitHub Actions 的 schedule 事件不保证一定触发，故早/晚各配 3 个错峰触发点。
+# 主点推送成功后把状态写入仓库（由 workflow 提交），备用点读到「当日该班次已推」即跳过，
+# 既避免漏收，也避免重复推送。状态文件不是数据缓存，不影响数据实时抓取。
+PUSH_STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "push_state.json")
+
+
+def _slot_now():
+    """返回 (北京时间日期, 班次)：<12 点为早报，否则晚报。"""
+    now = datetime.now(timezone(timedelta(hours=8)))
+    return now.strftime("%Y-%m-%d"), ("早报" if now.hour < 12 else "晚报")
+
+
+def _load_push_state():
+    try:
+        with open(PUSH_STATE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _already_pushed():
+    """当日当前班次是否已推送过。FORCE_PUSH=1 时忽略去重，便于手动强制测试。"""
+    if FORCE_PUSH:
+        return False
+    date, slot = _slot_now()
+    st = _load_push_state()
+    return st.get("date") == date and slot in (st.get("slots") or [])
+
+
+def _mark_pushed():
+    """推送成功后记录当日班次，供备用 cron 点去重。"""
+    date, slot = _slot_now()
+    st = _load_push_state()
+    if st.get("date") != date:
+        st = {"date": date, "slots": []}
+    if slot not in st["slots"]:
+        st["slots"].append(slot)
+    try:
+        with open(PUSH_STATE, "w", encoding="utf-8") as f:
+            json.dump(st, f, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 # ---------- 聚合与推送（通用逻辑，一般不用改） ----------
@@ -713,8 +762,13 @@ def build_message():
 
 
 def main():
+    # 先查去重：已推送的备用点直接跳过，避免重复调用节假日接口（该接口有限流）
+    date, slot = _slot_now()
+    if _already_pushed():
+        print("今日" + slot + "已推送，跳过（冗余 cron 备用点去重）")
+        return
     if not is_workday():
-        print("今日非工作日（周末/法定节假日），跳过推送")
+        print("今日非工作日（周末/法定节假日/调休补班），跳过推送")
         return
     title, content = build_message()
     payload = {
@@ -731,6 +785,7 @@ def main():
         result = json.loads(r.read().decode("utf-8"))
     if result.get("code") != 200:
         raise SystemExit("推送失败：" + str(result))
+    _mark_pushed()                 # 记录成功，供后续备用点去重
     target = "群组 " + TOPIC if TOPIC else "微信"
     print("推送成功（%s）：%s" % (target, title))
 
