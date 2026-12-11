@@ -291,7 +291,7 @@ FUND_CODES = ["008163", "018043", "007721"]
 FUND_NAMES = {"008163": "南方红利50", "018043": "天弘纳指", "007721": "天弘标普"}  # 表格显示简称；未配置的用全名
 
 def _fund_row(code):
-    """抓单只基金：名称 / 昨日涨幅 / 近一年(官方) / 近10年(复权自算) / 一年最低 / 距最低。"""
+    """抓单只基金：名称 / 昨日涨幅 / 近一周 / 近一年(官方) / 近3年(官方)。"""
     req = urllib.request.Request(
         "https://fund.eastmoney.com/pingzhongdata/" + code + ".js", headers=dict(NO_CACHE, **{
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
@@ -313,18 +313,19 @@ def _fund_row(code):
     growth = next(float(p["syl"]) for p in periods if p["title"] == "1N")
     g3 = [p for p in periods if p["title"] == "3N"]
     growth3 = float(g3[0]["syl"]) if g3 and g3[0]["syl"] else None
+    gw = [p for p in periods if p["title"] == "Z"]       # 近一周（东方财富 title=Z）
+    growth_week = float(gw[0]["syl"]) if gw and gw[0]["syl"] else None
 
     fmt = lambda ms: datetime.fromtimestamp(ms / 1000, tz=timezone(timedelta(hours=8))).strftime("%m-%d")
     one_year_ago = nw[-1]["x"] - 365 * 86400 * 1000
     past = [p for p in nw if p["x"] >= one_year_ago]
 
-    # 昨日涨幅（最新净值日的涨跌幅）、一年最低点、距最低点
+    # 昨日涨幅（最新净值日的涨跌幅）
     chg = float(past[-1].get("equityReturn") or 0)
-    low = min(past, key=lambda p: p["y"])
-    off = (past[-1]["y"] - low["y"]) / low["y"] * 100
 
-    return {"code": code, "name": name, "chg": chg, "growth": growth, "growth3": growth3,
-            "low": low["y"], "date": fmt(past[-1]["x"]), "off": off}
+    return {"code": code, "name": name, "chg": chg, "growth_week": growth_week,
+            "growth": growth, "growth3": growth3,
+            "date": fmt(past[-1]["x"])}
 
 
 def _fund_cell(v):
@@ -374,7 +375,7 @@ def reminder_fund():
     th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
     td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
     small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
-    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "近一年", "近3年", "距最低(一年内)"]) + "</tr>"
+    head = "<tr>" + "".join(th % t for t in ["基金", "昨日", "近一周", "近一年", "近3年"]) + "</tr>"
     trs = []
     for r in rows:
         if "err" in r:
@@ -383,9 +384,9 @@ def reminder_fund():
         cells = [
             r["name"] + "<br/>" + small % (r["code"] + " · " + r["date"]),
             _fund_cell(r["chg"]),
+            _fund_cell(r["growth_week"]) if r["growth_week"] is not None else "-",
             _fund_cell(r["growth"]),
             _fund_cell(r["growth3"]) if r["growth3"] is not None else "-",
-            "<b>" + _fund_cell(r["off"]) + "</b>",
         ]
         trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
     table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
