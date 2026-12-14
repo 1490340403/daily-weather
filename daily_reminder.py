@@ -665,31 +665,15 @@ REMINDERS = [
     # reminder_custom,     # 可选：自定义待办
 ]
 
-# ---------- 工作日判断（仅工作日推送；周末/法定节假日/调休补班日均跳过） ----------
-# timor.tech 免费节假日接口，返回 type：0=工作日 1=周末 2=法定节假日 3=调休补班
-# 仅 type=0（工作日）推送；周末(1)、法定节假日(2)、调休补班(3) 一律跳过。
-WORKDAY_URL = "https://timor.tech/api/holiday/info/{date}"
+# ---------- 推送日判断（每天推送：含周末与法定节假日） ----------
+# 按用户要求改为每天都在早/晚推送，周末与法定节假日不再跳过。
+# 去重逻辑（_already_pushed）仍保留：同一班次的多个冗余 cron 点只发一条。
 FORCE_PUSH = os.environ.get("FORCE_PUSH", "").strip() == "1"   # 手动测试可强制推送
 
 
 def is_workday():
-    """今天（北京时间）是否应推送。接口异常时返回 True（宁可多推，不漏推），
-    避免节假日接口故障导致正常工作日收不到日报。
-    周末用本地星期直接判定（不调接口），既省调用，也避免接口限流时误推。"""
-    if FORCE_PUSH:
-        return True
-    now = datetime.now(timezone(timedelta(hours=8)))
-    if now.weekday() >= 5:      # 周六=5 / 周日=6，含调休补班日，一律不推
-        return False
-    today = now.strftime("%Y-%m-%d")
-    try:
-        req = urllib.request.Request(WORKDAY_URL.format(date=today),
-                                     headers=dict(NO_CACHE, **{"User-Agent": "Mozilla/5.0"}))
-        r = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8"))
-        t = r.get("type", {}).get("type")
-        return t == 0   # 仅 0 工作日推送；1周末/2法定节假日/3调休补班 均跳过
-    except Exception:
-        return True
+    """是否推送：恒为 True，即每天（含周末、节假日）都推送。"""
+    return True
 
 
 # ---------- 当日班次去重（配合 workflow 冗余 cron） ----------
