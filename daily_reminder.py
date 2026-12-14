@@ -92,6 +92,16 @@ elif CITY:
         loc = geo["results"][0]
         LAT, LON = loc["latitude"], loc["longitude"]
 
+# 天气城市列表：主城市（开封）+ 唐河（河南南阳）。主城市排第一。
+# 唐河坐标取县城约 32.747°N, 112.979°E，写死以避免海外服务器地理编码被限流。
+WEATHER_CITIES_RAW = [(CITY, LAT, LON), ("唐河", 32.747, 112.979)]
+WEATHER_CITIES = []
+_seen_weather = set()
+for _n, _la, _lo in WEATHER_CITIES_RAW:
+    if _n and _la is not None and _n not in _seen_weather:
+        _seen_weather.add(_n)
+        WEATHER_CITIES.append((_n, _la, _lo))
+
 
 # ---------- 提醒 1：三大美股指数（一次请求全抓） ----------
 def reminder_us_indices():
@@ -213,11 +223,10 @@ def wx_wind_text(speed, deg):
     return wx_dir(deg) + "风 " + str(lvl - 1) + "～" + str(lvl) + "级"
 
 
-def reminder_weather():
-    if LAT is None:
-        return None
+def _weather_cells_for_city(name, lat, lon):
+    """抓单城市天气，返回 (城市名, 今天描述, 明天描述, 后天描述, 今日温度, 穿衣建议, 摘要)。"""
     url = "https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
-        "latitude": LAT, "longitude": LON,
+        "latitude": lat, "longitude": lon,
         "daily": "weather_code,temperature_2m_max,temperature_2m_min",
         "hourly": "weather_code,wind_speed_10m,wind_direction_10m",
         "timezone": "Asia/Shanghai", "forecast_days": 3,
@@ -225,14 +234,11 @@ def reminder_weather():
     data = get_json(url)
     d, h = data["daily"], data["hourly"]
     dates = d["time"]
-    now = datetime.now(timezone(timedelta(hours=8)))
-    pub = "%d月%d日%d时" % (now.month, now.day, now.hour)
 
-    lines = ["🌤️ 【" + CITY + "市气象台】" + pub + "发布"]
-
-    # 今天白天到夜里
     low0, high0 = d["temperature_2m_min"][0], d["temperature_2m_max"][0]
-    dc, ds, dd = wx_period(h, dates[0], 8, 18)
+
+    # 今天：白天到夜里（可能转天）
+    dc, _, _ = wx_period(h, dates[0], 8, 18)
     nc, _, _ = wx_period(h, dates[0], 19, 23)
     if nc is None and len(dates) > 1:
         nc, _, _ = wx_period(h, dates[1], 0, 6)
@@ -241,21 +247,51 @@ def reminder_weather():
     if nc is not None and wx_desc(nc) != day_desc:
         day_desc += "转" + wx_desc(nc)
         icon += wx_icon(nc)
-    lines.append("📅 今天白天到夜里：" + icon + " " + day_desc + "，🌡️ %d℃～%d℃。"
-                 % (low0, high0))
+    today_text = icon + " " + day_desc
 
     # 明天、后天
-    for i, label in [(1, "明天"), (2, "后天")]:
-        lo, hi = d["temperature_2m_min"][i], d["temperature_2m_max"][i]
-        _, ws, wd = wx_period(h, dates[i], 8, 18)
+    future = []
+    for i in (1, 2):
         code = d["weather_code"][i]
-        lines.append("📅 " + label + "：" + wx_icon(code) + " " + wx_desc(code) + "，"
-                     + "🌡️ %d℃～%d℃。" % (lo, hi))
+        future.append(wx_icon(code) + " " + wx_desc(code))
 
-    lines.append("👕 穿衣：" + wx_clothing(low0) + "。")
-    body = "<br/>".join(lines)
-    brief = wx_icon(d["weather_code"][0]) + wx_desc(d["weather_code"][0]) + " %d~%d℃" % (low0, high0)
-    return "📍 " + CITY + "天气", body, brief
+    brief = (name + " " + wx_icon(d["weather_code"][0]) + wx_desc(d["weather_code"][0])
+             + " %d~%d℃" % (low0, high0))
+    return (name, today_text, future[0], future[1],
+            "%d~%d℃" % (low0, high0), wx_clothing(low0), brief)
+
+
+def reminder_weather():
+    if not WEATHER_CITIES:
+        return None
+    now = datetime.now(timezone(timedelta(hours=8)))
+    pub = "%d月%d日%d时" % (now.month, now.day, now.hour)
+
+    rows, briefs, clothes = [], [], []
+    for name, lat, lon in WEATHER_CITIES:
+        try:
+            r = _weather_cells_for_city(name, lat, lon)
+        except Exception as e:
+            r = (name, "获取失败", "-", "-", "-", "-", name + " 获取失败：" + str(e))
+        rows.append(r)
+        briefs.append(r[6])
+        if r[5] and r[5] != "-":
+            clothes.append(name + "：" + r[5])
+
+    th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
+    td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
+    head = "<tr>" + "".join(th % t for t in ["城市", "今天", "明天", "后天", "今日温度"]) + "</tr>"
+    trs = []
+    for name, today_text, t1, t2, temp, _clothing, _brief in rows:
+        cells = [name, today_text, t1, t2, temp]
+        trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
+    table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
+             "<thead>" + head + "</thead><tbody>" + "".join(trs) + "</tbody></table>")
+
+    body = "🌤️ 【气象台】" + pub + "发布<br/>" + table
+    if clothes:
+        body += "<br/>👕 穿衣：" + "；".join(clothes) + "。"
+    return "📍 开封·唐河天气", body, " / ".join(briefs)
 
 
 # ---------- 可选扩展 AQI（默认关闭，加入 REMINDERS 即启用） ----------
