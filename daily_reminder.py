@@ -294,6 +294,80 @@ def reminder_weather():
     return "📍 开封·唐河天气", body, " / ".join(briefs)
 
 
+# ---------- 提醒：今日可打新债（东方财富可转债发行数据） ----------
+NEW_BOND_API = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+
+
+def _fetch_today_new_bonds():
+    """按北京时间查询当日进入网上申购窗口的可转债。"""
+    today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    params = {
+        "reportName": "RPT_BOND_CB_LIST",
+        "columns": "ALL",
+        "filter": "(PUBLIC_START_DATE='" + today + "')",
+        "sortColumns": "SECURITY_CODE",
+        "sortTypes": "1",
+        "pageNumber": "1",
+        "pageSize": "100",
+        "source": "WEB",
+        "client": "WEB",
+    }
+    url = NEW_BOND_API + "?" + urllib.parse.urlencode(params)
+    last = None
+    for i in range(3):
+        try:
+            req = urllib.request.Request(url, headers=dict(NO_CACHE, **{
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                "Referer": "https://data.eastmoney.com/kzz/default.html",
+            }))
+            with urllib.request.urlopen(req, timeout=30) as r:
+                payload = json.loads(r.read().decode("utf-8"))
+            if payload.get("success"):
+                return today, (payload.get("result") or {}).get("data") or []
+            # 东方财富用 code=9201 / “返回数据为空” 表示当日无符合记录，属正常情况，按“无新债”处理
+            if payload.get("code") == 9201 or "返回数据为空" in str(payload.get("message") or ""):
+                return today, []
+            last = RuntimeError(payload.get("message") or "可转债数据接口返回异常")
+        except Exception as e:
+            last = e
+        if i < 2:
+            time.sleep(2 + i * 2)
+    raise last
+
+
+def reminder_new_bonds():
+    """返回今日可打新债小节；当日没有时明确显示“无”。"""
+    try:
+        today, rows = _fetch_today_new_bonds()
+    except Exception:
+        body = ("<p><b>获取失败</b>，请以交易所发行公告为准。</p>"
+                "<span style=\"color:#999;font-size:11px;\">数据来源：东方财富可转债发行数据</span>")
+        return "💸 今日可打新债", body, "今日可打新债：获取失败"
+
+    now_str = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    source = ("<br/><span style=\"color:#999;font-size:11px;\">来源：东方财富可转债发行数据；"
+              "查询时间：" + now_str + "（北京时间）</span>")
+    if not rows:
+        return "💸 今日可打新债", "<p><b>无</b></p>" + source, "今日可打新债：无"
+
+    items = []
+    for r in rows:
+        name = html_mod.escape(str(r.get("SECURITY_NAME_ABBR") or "—"))
+        bond_code = html_mod.escape(str(r.get("SECURITY_CODE") or "—"))
+        subscribe_code = html_mod.escape(str(r.get("CORRECODE") or "—"))
+        stock_name = html_mod.escape(str(r.get("SECURITY_SHORT_NAME") or "—"))
+        stock_code = html_mod.escape(str(r.get("CONVERT_STOCK_CODE") or "—"))
+        rating = html_mod.escape(str(r.get("RATING") or "—"))
+        items.append(
+            "<li><b>" + name + "</b>（" + bond_code + "）"
+            "｜申购代码：" + subscribe_code
+            + "｜正股：" + stock_name + "（" + stock_code + "）"
+            + "｜评级：" + rating + "</li>"
+        )
+    body = "<p>今日共 <b>" + str(len(rows)) + "</b> 只：</p><ul>" + "".join(items) + "</ul>" + source
+    return "💸 今日可打新债", body, "今日可打新债 " + str(len(rows)) + " 只"
+
+
 # ---------- 可选扩展 AQI（默认关闭，加入 REMINDERS 即启用） ----------
 def reminder_aqi():
     if LAT is None:
@@ -694,6 +768,7 @@ def reminder_sp500_quota():
 REMINDERS = [
     reminder_us_indices,   # 三大美股指数（仅标题摘要，正文不显示）
     reminder_weather,      # 开封天气
+    reminder_new_bonds,    # 今日可打新债（无则显示“无”）
     reminder_fund,         # 基金表格（008163/018043/007721）
     reminder_sp500_quota,  # 标普500场外基金申购额度（含变化）
     reminder_gold,         # 金价（上海金 + 伦敦金现）
