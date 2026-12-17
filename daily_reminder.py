@@ -402,7 +402,7 @@ FUND_NAMES = {"008163": "南方红利50", "018043": "天弘纳指", "007721": "�
               "020712": "华安日经225"}  # 表格显示简称；未配置的用全名
 
 def _fund_row(code):
-    """抓单只基金：名称 / 昨日涨幅 / 近一周 / 近一年(官方) / 近3年(官方)。"""
+    """抓单只基金：名称 / 昨日涨幅 / 近一周 / 近一年(官方) / 近3年(官方,不足3年回退累计收益)。"""
     req = urllib.request.Request(
         "https://fund.eastmoney.com/pingzhongdata/" + code + ".js", headers=dict(NO_CACHE, **{
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
@@ -424,6 +424,13 @@ def _fund_row(code):
     growth = next(float(p["syl"]) for p in periods if p["title"] == "1N")
     g3 = [p for p in periods if p["title"] == "3N"]
     growth3 = float(g3[0]["syl"]) if g3 and g3[0]["syl"] else None
+    # 成立不足3年（3N 为空）时，回退用累计收益/成立以来（title=LN）
+    growth3_is_cum = False
+    if growth3 is None:
+        ln = [p for p in periods if p["title"] == "LN"]
+        if ln and ln[0]["syl"]:
+            growth3 = float(ln[0]["syl"])
+            growth3_is_cum = True
     gw = [p for p in periods if p["title"] == "Z"]       # 近一周（东方财富 title=Z）
     growth_week = float(gw[0]["syl"]) if gw and gw[0]["syl"] else None
 
@@ -435,7 +442,7 @@ def _fund_row(code):
     chg = float(past[-1].get("equityReturn") or 0)
 
     return {"code": code, "name": name, "chg": chg, "growth_week": growth_week,
-            "growth": growth, "growth3": growth3,
+            "growth": growth, "growth3": growth3, "growth3_is_cum": growth3_is_cum,
             "date": fmt(past[-1]["x"])}
 
 
@@ -492,12 +499,15 @@ def reminder_fund():
         if "err" in r:
             trs.append("<tr>" + "".join(td % x for x in [r["name"], "-", "-", "-", "-"]) + "</tr>")
             continue
+        g3cell = _fund_cell(r["growth3"]) if r["growth3"] is not None else "-"
+        if r.get("growth3_is_cum"):
+            g3cell += "<br/>" + small % "累计"
         cells = [
             r["name"] + "<br/>" + small % (r["code"] + " · " + r["date"]),
             _fund_cell(r["chg"]),
             _fund_cell(r["growth_week"]) if r["growth_week"] is not None else "-",
             _fund_cell(r["growth"]),
-            _fund_cell(r["growth3"]) if r["growth3"] is not None else "-",
+            g3cell,
         ]
         trs.append("<tr>" + "".join(td % c for c in cells) + "</tr>")
     table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
