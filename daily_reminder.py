@@ -858,6 +858,15 @@ def build_message():
 
 
 def main():
+    # 推送仅由腾讯云定时器（workflow_dispatch）驱动。
+    # GitHub 自带的 schedule 在高负载时会延迟/乱序补跑，曾在凌晨、下午等错误时段
+    # 抢先推送并写入去重状态，导致腾讯云准点的触发被跳过。这里直接忽略 schedule 事件：
+    # 不推送、也不写 push_state，保证推送时间完全按腾讯云设定执行。
+    # 本地运行（无 GITHUB_EVENT_NAME）不受影响，便于测试。
+    event = os.environ.get("GITHUB_EVENT_NAME", "").strip()
+    if event == "schedule":
+        print("GitHub schedule 触发，已忽略（推送仅由腾讯云 workflow_dispatch 驱动）")
+        return
     # 先查去重：已推送的备用点直接跳过，避免重复调用节假日接口（该接口有限流）
     date, slot = _slot_now()
     if _already_pushed():
