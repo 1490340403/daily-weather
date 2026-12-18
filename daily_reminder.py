@@ -295,19 +295,22 @@ def reminder_weather():
     return "📍 开封·唐河天气", body, " / ".join(briefs)
 
 
-# ---------- 提醒：今日可打新债（东方财富可转债发行数据） ----------
+# ---------- 提醒：可打新债（未来一周，东方财富可转债发行数据） ----------
 NEW_BOND_API = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+BOND_LOOKAHEAD_DAYS = 7   # 查询今天起未来 N 天内进入网上申购窗口的可转债
 
 
-def _fetch_today_new_bonds():
-    """按北京时间查询当日进入网上申购窗口的可转债。"""
-    today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+def _fetch_week_new_bonds():
+    """按北京时间查询今天起未来一周内进入网上申购窗口的可转债。"""
+    now = datetime.now(timezone(timedelta(hours=8))).date()
+    today, end = now, now + timedelta(days=BOND_LOOKAHEAD_DAYS)
     params = {
         "reportName": "RPT_BOND_CB_LIST",
         "columns": "ALL",
-        "filter": "(PUBLIC_START_DATE='" + today + "')",
-        "sortColumns": "SECURITY_CODE",
-        "sortTypes": "1",
+        "filter": "(PUBLIC_START_DATE>='" + today.strftime("%Y-%m-%d") + "')"
+                  "(PUBLIC_START_DATE<='" + end.strftime("%Y-%m-%d") + "')",
+        "sortColumns": "PUBLIC_START_DATE,SECURITY_CODE",
+        "sortTypes": "1,1",
         "pageNumber": "1",
         "pageSize": "100",
         "source": "WEB",
@@ -325,7 +328,7 @@ def _fetch_today_new_bonds():
                 payload = json.loads(r.read().decode("utf-8"))
             if payload.get("success"):
                 return today, (payload.get("result") or {}).get("data") or []
-            # 东方财富用 code=9201 / “返回数据为空” 表示当日无符合记录，属正常情况，按“无新债”处理
+            # 东方财富用 code=9201 / “返回数据为空” 表示区间内无符合记录，属正常情况，按“无”处理
             if payload.get("code") == 9201 or "返回数据为空" in str(payload.get("message") or ""):
                 return today, []
             last = RuntimeError(payload.get("message") or "可转债数据接口返回异常")
@@ -336,37 +339,83 @@ def _fetch_today_new_bonds():
     raise last
 
 
-def reminder_new_bonds():
-    """返回今日可打新债小节；当日没有时明确显示“无”。"""
+def _bond_pub_date(r):
+    """从记录里取申购日期部分的日期对象；解析失败返回 None。"""
+    s = str(r.get("PUBLIC_START_DATE") or "")
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)
+    if not m:
+        return None
     try:
-        today, rows = _fetch_today_new_bonds()
+        return datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date()
+    except ValueError:
+        return None
+
+
+def reminder_new_bonds():
+    """未来一周可打新债：当天申购=红色（需立即行动），未来申购=绿色。"""
+    try:
+        today, rows = _fetch_week_new_bonds()
     except Exception:
         body = ("<p><b>获取失败</b>，请以交易所发行公告为准。</p>"
                 "<span style=\"color:#999;font-size:11px;\">数据来源：东方财富可转债发行数据</span>")
-        return "💸 今日可打新债", body, "今日可打新债：获取失败"
+        return "💸 可打新债", body, "可打新债：获取失败"
 
     now_str = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
     source = ("<br/><span style=\"color:#999;font-size:11px;\">来源：东方财富可转债发行数据；"
+              "查询范围：今天起未来 " + str(BOND_LOOKAHEAD_DAYS) + " 天；"
               "查询时间：" + now_str + "（北京时间）</span>")
-    if not rows:
-        return "💸 今日可打新债", "<p><b>无</b></p>" + source, "今日可打新债：无"
 
-    items = []
+    # 按申购日期分组
+    groups = {}
     for r in rows:
-        name = html_mod.escape(str(r.get("SECURITY_NAME_ABBR") or "—"))
-        bond_code = html_mod.escape(str(r.get("SECURITY_CODE") or "—"))
-        subscribe_code = html_mod.escape(str(r.get("CORRECODE") or "—"))
-        stock_name = html_mod.escape(str(r.get("SECURITY_SHORT_NAME") or "—"))
-        stock_code = html_mod.escape(str(r.get("CONVERT_STOCK_CODE") or "—"))
-        rating = html_mod.escape(str(r.get("RATING") or "—"))
-        items.append(
-            "<li><b>" + name + "</b>（" + bond_code + "）"
-            "｜申购代码：" + subscribe_code
-            + "｜正股：" + stock_name + "（" + stock_code + "）"
-            + "｜评级：" + rating + "</li>"
+        pd = _bond_pub_date(r)
+        if pd is None:
+            continue
+        groups.setdefault(pd, []).append(r)
+    if not groups:
+        return "💸 可打新债", "<p><b>无</b></p>" + source, "可打新债：无"
+
+    week = "一二三四五六日"
+    blocks = []
+    today_cnt = 0
+    for pd in sorted(groups):
+        is_today = (pd == today)
+        days_away = (pd - today).days
+        if is_today:
+            day_label = "今日申购"
+            color = "#d32f2f"       # 当天：红色，醒目提醒立即行动
+            today_cnt += len(groups[pd])
+        else:
+            day_label = "%d月%d日（周%s）· %d天后" % (pd.month, pd.day, week[pd.weekday()], days_away)
+            color = "#2e8b57"       # 未来：绿色
+        lines = []
+        for r in groups[pd]:
+            name = html_mod.escape(str(r.get("SECURITY_NAME_ABBR") or "—"))
+            bond_code = html_mod.escape(str(r.get("SECURITY_CODE") or "—"))
+            subscribe_code = html_mod.escape(str(r.get("CORRECODE") or "—"))
+            stock_name = html_mod.escape(str(r.get("SECURITY_SHORT_NAME") or "—"))
+            stock_code = html_mod.escape(str(r.get("CONVERT_STOCK_CODE") or "—"))
+            rating = html_mod.escape(str(r.get("RATING") or "—"))
+            lines.append(
+                "<b>" + name + "</b>（" + bond_code + "）｜申购码：" + subscribe_code
+                + "｜正股：" + stock_name + "（" + stock_code + "）｜评级：" + rating
+            )
+        blocks.append(
+            "<p style=\"margin:8px 0 4px;color:" + color + ";font-weight:600;\">▍" + day_label + "</p>"
+            + "<ul style=\"margin:0 0 6px 18px;padding:0;\">"
+            + "".join("<li>" + x + "</li>" for x in lines) + "</ul>"
         )
-    body = "<p>今日共 <b>" + str(len(rows)) + "</b> 只：</p><ul>" + "".join(items) + "</ul>" + source
-    return "💸 今日可打新债", body, "今日可打新债 " + str(len(rows)) + " 只"
+
+    total = sum(len(v) for v in groups.values())
+    head = "<p>未来 " + str(BOND_LOOKAHEAD_DAYS) + " 天共 <b>" + str(total) + "</b> 只"
+    if today_cnt:
+        head += "，其中 <b style=\"color:#d32f2f;\">今日 " + str(today_cnt) + " 只</b>"
+    head += "：</p>"
+    body = head + "".join(blocks) + source
+    brief = "可打新债 未来一周 " + str(total) + " 只"
+    if today_cnt:
+        brief += "（今日 " + str(today_cnt) + " 只）"
+    return "💸 可打新债", body, brief
 
 
 # ---------- 可选扩展 AQI（默认关闭，加入 REMINDERS 即启用） ----------
