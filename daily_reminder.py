@@ -392,14 +392,7 @@ def reminder_new_bonds():
         for r in groups[pd]:
             name = html_mod.escape(str(r.get("SECURITY_NAME_ABBR") or "—"))
             bond_code = html_mod.escape(str(r.get("SECURITY_CODE") or "—"))
-            subscribe_code = html_mod.escape(str(r.get("CORRECODE") or "—"))
-            stock_name = html_mod.escape(str(r.get("SECURITY_SHORT_NAME") or "—"))
-            stock_code = html_mod.escape(str(r.get("CONVERT_STOCK_CODE") or "—"))
-            rating = html_mod.escape(str(r.get("RATING") or "—"))
-            lines.append(
-                "<b>" + name + "</b>（" + bond_code + "）｜申购码：" + subscribe_code
-                + "｜正股：" + stock_name + "（" + stock_code + "）｜评级：" + rating
-            )
+            lines.append("<b>" + name + "</b>（" + bond_code + "）")
         blocks.append(
             "<p style=\"margin:8px 0 4px;color:" + color + ";font-weight:600;\">▍" + day_label + "</p>"
             + "<ul style=\"margin:0 0 6px 18px;padding:0;\">"
