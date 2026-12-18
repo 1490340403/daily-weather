@@ -646,9 +646,12 @@ def _parse_quota_table(raw, title):
         name = clean(tds[3])
         daixiao = clean(tds[4])
         zhixiao = clean(tds[5])
+        fee = clean(tds[6]) if len(tds) > 6 else ""   # 综合年费率(管理费+托管费，部分含销售服务费)
+        if fee in ("", "—", "-", "--"):
+            fee = ""
         remark = clean(tds[8]) if len(tds) > 8 else ""
         if re.fullmatch(r"\d{6}", code):
-            out.append((code, name, daixiao, zhixiao, remark))
+            out.append((code, name, daixiao, zhixiao, fee, remark))
     return out
 
 
@@ -714,9 +717,9 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
     if not rows:
         return None
 
-    # available: (code, 简称, 代销文案, 直销文案, 是否仅指定渠道, 额度生效日期)
+    # available: (code, 简称, 代销文案, 直销文案, 是否仅指定渠道, 额度生效日期, 综合年费率)
     available = []
-    for code, name, dx, zx, remark in rows:
+    for code, name, dx, zx, fee, remark in rows:
         dx_ok, zx_ok = _limit_text(dx), _limit_text(zx)
         if not dx_ok and not zx_ok:
             continue
@@ -725,7 +728,7 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
         # 额度生效日期：取备注里最新的公告日期（MM-DD 展示）
         dates = re.findall(r"\d{4}-\d{2}-\d{2}", remark)
         src_date = dates[-1][5:] if dates else ""
-        available.append((code, short, dx_ok, zx_ok, only, src_date))
+        available.append((code, short, dx_ok, zx_ok, only, src_date, fee))
 
     if not available:
         return None
@@ -740,18 +743,18 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
     # 过滤：实时状态为"暂停申购"的基金不进入额度表。
     # 保留：🟢可买 / 🟡渠道专属（他平台可买）/ 🔴限大额（小额仍可买）/ ⚪未知（接口无返回）。
     kept = []
-    for code, short, dx, zx, only, src_date in available:
+    for code, short, dx, zx, only, src_date, fee in available:
         rt = rt_map.get(code)
         if rt and not only and not rt["BUY"] and "暂停" in (rt["SGZT"] or ""):
             continue
-        kept.append((code, short, dx, zx, only, src_date))
+        kept.append((code, short, dx, zx, only, src_date, fee))
     available = kept
     if not available:
         return None
 
     # 与上次快照对比，标注变化（新开放）
     prev = _load_quota_snapshot()
-    cur_map = {c: (d or "") + "|" + (z or "") for c, _s, d, z, _o, _dt in available}
+    cur_map = {c: (d or "") + "|" + (z or "") for c, _s, d, z, _o, _dt, _fee in available}
     prev_map = prev.get(snap_key) if isinstance(prev, dict) else None
     new_codes = []
     if isinstance(prev_map, dict):
@@ -764,9 +767,9 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
     th = "<th style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</th>"
     td = "<td style=\"border:1px solid #ddd;padding:4px 6px;text-align:center;\">%s</td>"
     small = "<span style=\"color:#999;font-size:11px;\">%s</span>"
-    head = "<tr>" + "".join(th % t for t in ["基金", "代销", "直销", "备注", "实时"]) + "</tr>"
+    head = "<tr>" + "".join(th % t for t in ["基金", "费率", "代销", "直销", "备注", "实时"]) + "</tr>"
     trs = []
-    for code, short, dx, zx, only, src_date in available:
+    for code, short, dx, zx, only, src_date, fee in available:
         tag = " 🆕" if code in new_codes else ""
         note = SPECIFIC_CHANNELS.get(code, "仅指定渠道") if only else "—"
         code_line = code
@@ -782,8 +785,18 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
             realtime = "🟢可买" + ((" " + cap.group(1) + "元") if cap else "")
         else:
             realtime = "🔴" + (rt["SGZT"] or "暂停")
+        # 费率着色：≤0.70% 视为低费率（绿），>1.10% 偏高（橙），其余默认
+        fee_cell = "—"
+        if fee:
+            try:
+                fv = float(fee.replace("%", ""))
+                color = "#2e8b57" if fv <= 0.70 else ("#d2691e" if fv > 1.10 else "#333")
+                fee_cell = "<span style=\"color:%s;font-weight:600;\">%s</span>" % (color, fee)
+            except ValueError:
+                fee_cell = fee
         cells = [
             short + tag + "<br/>" + small % code_line,
+            fee_cell,
             dx if dx else "—",
             zx if zx else "—",
             note,
@@ -796,7 +809,9 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
     lines = ["✅ 当前可申购 " + str(len(available)) + " 只（单位：元/日）：", table]
     if not isinstance(prev_map, dict):
         lines.append("<span style=\"color:#999;font-size:11px;\">首次记录，下次起显示额度变化</span>")
-    lines.append("<span style=\"color:#999;font-size:11px;\">实时状态抓取时刻：" + now_str
+    lines.append("<span style=\"color:#999;font-size:11px;\">费率为管理费+托管费（部分含销售服务费），"
+                 "<span style=\"color:#2e8b57;\">绿色≤0.70%较低</span>、<span style=\"color:#d2691e;\">橙色>1.10%偏高</span>；"
+                 "实时状态抓取时刻：" + now_str
                  + "（天天基金官方接口）；额度表按基金公司公告每日整理，🟡渠道专属以销售平台实时显示为准</span>")
     body = "<br/>".join(lines)
     brief = brief_label + " " + str(len(available)) + " 只可申购"
