@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """每日早报/晚报推送：北京时间每天早7点与晚8点，一条消息包含
+  0) 春节倒计时（置顶，自动滚到下一个春节）
   1) 纳指 + 标普500 + 道指 涨跌（新浪财经，免费无 Key）
   2) 开封天气（Open-Meteo，免费无 Key）
 结果经 PushPlus 推送到微信。
@@ -839,8 +840,66 @@ def reminder_ndx_quota():
                           _short_ndx_name, "quota_ndx", min_limit=20)
 
 
+# ---------- 提醒：春节（过年）倒计时 ----------
+# 春节日期表：公历正月初一。每年只需在此追加一行，脚本自动选用"下一个未到的春节"。
+# 已核实：2027 春节=2027-02-06（星期六，丁未羊年）；除夕 2027-02-05（腊月二十九）。
+# 数据依据：便民查询网万年历 / 天气网万年历（2026-12-18 核实）。
+SPRING_FESTIVALS = [
+    ("2027-02-06", "丁未羊年"),
+    ("2028-01-26", "戊申猴年"),
+    ("2029-02-13", "己酉鸡年"),
+    ("2030-02-03", "庚戌狗年"),
+    ("2031-01-23", "辛亥猪年"),
+]
+
+
+def _spring_target():
+    """返回 (date对象, 农历年名)：今天之后的下一个春节；当天返回当天。"""
+    from datetime import date as _date
+    today = datetime.now(timezone(timedelta(hours=8))).date()
+    for ds, zn in SPRING_FESTIVALS:
+        y, m, d = map(int, ds.split("-"))
+        dt = _date(y, m, d)
+        if dt >= today:
+            return dt, zn
+    # 全部过期（表未及时更新）时，退回最后一个避免报错
+    y, m, d = map(int, SPRING_FESTIVALS[-1][0].split("-"))
+    return _date(y, m, d), SPRING_FESTIVALS[-1][1]
+
+
+def reminder_countdown():
+    """置顶显示：距过年还有 N 天 / 今天是除夕 / 春节快乐。"""
+    from datetime import date as _date
+    target, zn = _spring_target()
+    today = datetime.now(timezone(timedelta(hours=8))).date()
+    days = (target - today).days
+    week = "一二三四五六日"[target.weekday()]
+    date_cn = "%d月%d日（星期%s）" % (target.month, target.day, week)
+
+    if days > 1:
+        head = "🧧 距过年还有 <b style=\"color:#c0392b;font-size:16px;\">" + str(days) + "</b> 天"
+        sub = "春节：" + date_cn + " · " + zn
+        brief = "距过年还有 " + str(days) + " 天"
+    elif days == 1:
+        head = "🧧 <b style=\"color:#c0392b;font-size:16px;\">今天是除夕</b>，年夜饭备齐了吗？"
+        sub = "明天春节：" + date_cn + " · " + zn
+        brief = "今天除夕"
+    elif days == 0:
+        head = "🧧 <b style=\"color:#c0392b;font-size:16px;\">新春快乐，过年好！</b>"
+        sub = "今天是正月初一 · " + zn
+        brief = "新春快乐"
+    else:  # 春节已过但表未更新，理论上不会走到
+        return None
+
+    body = ("<p style=\"background:#fff7f0;border:1px solid #ffd9b3;border-radius:6px;"
+            "padding:10px 12px;margin:0;\">" + head + "<br/>"
+            "<span style=\"color:#999;font-size:12px;\">" + sub + "</span></p>")
+    return "🧧 过年倒计时", body, brief
+
+
 # 开关列表：想加 AQI / 待办，把对应函数名加进来即可
 REMINDERS = [
+    reminder_countdown,    # 春节倒计时（置顶）
     reminder_us_indices,   # 三大美股指数（仅标题摘要，正文不显示）
     reminder_weather,      # 开封天气
     reminder_new_bonds,    # 今日可打新债（无则显示“无”）
