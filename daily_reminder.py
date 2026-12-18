@@ -860,8 +860,8 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key, min_limit=0)
         cells = [
             short + tag + "<br/>" + small % code_line,
             fee_cell,
-            dx if dx else "—",
-            zx if zx else "—",
+            (dx.replace("元", "") if dx else "—"),   # 代销：显示去掉"元"，内部额度值不变
+            (zx.replace("元", "") if zx else "—"),   # 直销：显示去掉"元"
             note,
             realtime,
         ]
