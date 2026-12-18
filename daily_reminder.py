@@ -444,6 +444,11 @@ FUND_CODES = ["008163", "018043", "007721", "020712"]
 FUND_NAMES = {"008163": "南方红利50", "018043": "天弘纳指", "007721": "天弘标普",
               "020712": "华安日经225"}  # 表格显示简称；未配置的用全名
 
+# 半年跌幅提示：基金代码 -> 触发阈值(%)。近6月累计跌幅超过阈值时，在名称下方显示跌幅标注。
+# 跌幅用色遵循 A 股习惯：下跌=绿色。
+FUND_HALF_DROP = {"008163": 6.0}
+DROP_GREEN = "#2da44e"
+
 def _fund_row(code):
     """抓单只基金：名称 / 昨日涨幅 / 近一周 / 近一年(官方) / 近3年(官方,不足3年回退累计收益)。"""
     req = urllib.request.Request(
@@ -476,6 +481,8 @@ def _fund_row(code):
             growth3_is_cum = True
     gw = [p for p in periods if p["title"] == "Z"]       # 近一周（东方财富 title=Z）
     growth_week = float(gw[0]["syl"]) if gw and gw[0]["syl"] else None
+    g6 = [p for p in periods if p["title"] == "6Y"]      # 近6月（东方财富 title=6Y）
+    growth_6m = float(g6[0]["syl"]) if g6 and g6[0]["syl"] else None
 
     fmt = lambda ms: datetime.fromtimestamp(ms / 1000, tz=timezone(timedelta(hours=8))).strftime("%m-%d")
     one_year_ago = nw[-1]["x"] - 365 * 86400 * 1000
@@ -486,7 +493,7 @@ def _fund_row(code):
 
     return {"code": code, "name": name, "chg": chg, "growth_week": growth_week,
             "growth": growth, "growth3": growth3, "growth3_is_cum": growth3_is_cum,
-            "date": fmt(past[-1]["x"])}
+            "growth_6m": growth_6m, "date": fmt(past[-1]["x"])}
 
 
 def _fund_cell(v):
@@ -545,8 +552,15 @@ def reminder_fund():
         g3cell = _fund_cell(r["growth3"]) if r["growth3"] is not None else "-"
         if r.get("growth3_is_cum"):
             g3cell += "<br/>" + small % "累计"
+        # 近6月累计跌幅超过阈值：在名称下方追加跌幅标注（箭头所指位置）
+        namecell = r["name"] + "<br/>" + small % (r["code"] + " · " + r["date"])
+        thr6 = FUND_HALF_DROP.get(r["code"])
+        g6 = r.get("growth_6m")
+        if thr6 is not None and g6 is not None and g6 <= -thr6:
+            namecell += ("<br/><span style=\"color:" + DROP_GREEN
+                         + ";font-size:11px;font-weight:600;\">近6月 %+.2f%%</span>" % g6)
         cells = [
-            r["name"] + "<br/>" + small % (r["code"] + " · " + r["date"]),
+            namecell,
             _fund_cell(r["chg"]),
             _fund_cell(r["growth_week"]) if r["growth_week"] is not None else "-",
             _fund_cell(r["growth"]),
