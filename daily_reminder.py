@@ -961,7 +961,7 @@ REMINDERS = [
     reminder_new_bonds,    # 可打新债（未来一周，当天红/未来绿）
     reminder_fund,         # 基金表格（008163/018043/007721/020712）
     reminder_sp500_quota,  # 标普500场外基金申购额度（含变化）
-    reminder_ndx_quota,    # 纳斯达克100场外基金申购额度（含变化）
+    # reminder_ndx_quota,  # 纳斯达克100场外基金申购额度 —— 按用户要求已去掉（2026-12-18）
     reminder_gold,         # 金价（上海金 + 伦敦金现）
     # reminder_aqi,        # 可选：空气质量
     # reminder_custom,     # 可选：自定义待办
