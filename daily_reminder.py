@@ -730,6 +730,25 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
     if not available:
         return None
 
+    # 实时校验：逐只查天天基金官方接口，判断"此刻能否真的买"。
+    # 注意：专属渠道额度（如天弘D-腾讯理财通）在天天基金查不到，BUY=False 属正常，
+    # 不能据此判为关闭——用 only 标记区分。
+    rt_map = {}
+    for code, *_ in available:
+        rt_map[code] = _fetch_em_realtime(code)
+
+    # 过滤：实时状态为"暂停申购"的基金不进入额度表。
+    # 保留：🟢可买 / 🟡渠道专属（他平台可买）/ 🔴限大额（小额仍可买）/ ⚪未知（接口无返回）。
+    kept = []
+    for code, short, dx, zx, only, src_date in available:
+        rt = rt_map.get(code)
+        if rt and not only and not rt["BUY"] and "暂停" in (rt["SGZT"] or ""):
+            continue
+        kept.append((code, short, dx, zx, only, src_date))
+    available = kept
+    if not available:
+        return None
+
     # 与上次快照对比，标注变化（新开放）
     prev = _load_quota_snapshot()
     cur_map = {c: (d or "") + "|" + (z or "") for c, _s, d, z, _o, _dt in available}
@@ -739,13 +758,6 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
         new_codes = [c for c in cur_map if c not in prev_map]
     _save_quota_snapshot({snap_key: cur_map,
                           "date": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")})
-
-    # 实时校验：逐只查天天基金官方接口，判断"此刻能否真的买"。
-    # 注意：专属渠道额度（如天弘D-腾讯理财通）在天天基金查不到，BUY=False 属正常，
-    # 不能据此判为关闭——用 only 标记区分。
-    rt_map = {}
-    for code, *_ in available:
-        rt_map[code] = _fetch_em_realtime(code)
 
     now_str = datetime.now(timezone(timedelta(hours=8))).strftime("%m-%d %H:%M:%S")
 
