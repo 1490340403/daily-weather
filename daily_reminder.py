@@ -958,10 +958,10 @@ REMINDERS = [
     reminder_countdown,    # 春节倒计时（置顶）
     reminder_us_indices,   # 三大美股指数（仅标题摘要，正文不显示）
     reminder_weather,      # 开封天气
-    reminder_new_bonds,    # 可打新债（未来一周，当天红/未来绿）
     reminder_fund,         # 基金表格（008163/018043/007721/020712）
     reminder_sp500_quota,  # 标普500场外基金申购额度（含变化）
     # reminder_ndx_quota,  # 纳斯达克100场外基金申购额度 —— 按用户要求已去掉（2026-12-18）
+    reminder_new_bonds,    # 可打新债（未来一周，当天红/未来绿）—— 移到金价前
     reminder_gold,         # 金价（上海金 + 伦敦金现）
     # reminder_aqi,        # 可选：空气质量
     # reminder_custom,     # 可选：自定义待办
