@@ -951,7 +951,7 @@ REMINDERS = [
     reminder_countdown,    # 春节倒计时（置顶）
     reminder_us_indices,   # 三大美股指数（仅标题摘要，正文不显示）
     reminder_weather,      # 开封天气
-    reminder_new_bonds,    # 今日可打新债（无则显示“无”）
+    reminder_new_bonds,    # 可打新债（未来一周，当天红/未来绿）
     reminder_fund,         # 基金表格（008163/018043/007721/020712）
     reminder_sp500_quota,  # 标普500场外基金申购额度（含变化）
     reminder_ndx_quota,    # 纳斯达克100场外基金申购额度（含变化）
