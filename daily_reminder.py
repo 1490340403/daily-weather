@@ -631,9 +631,9 @@ def _fetch_em_realtime(code):
     return None
 
 
-def _parse_sp500_quota(raw):
-    """解析「场外标普500」表，返回 [(code, name, 代销, 直销, 备注)]。"""
-    m = re.search(r"场外标普500.*?<tbody>(.*?)</tbody>", raw, re.S)
+def _parse_quota_table(raw, title):
+    """解析场外指数额度表（「场外标普500」/「场外纳斯达克100」），返回 [(code, name, 代销, 直销, 备注)]。"""
+    m = re.search(re.escape(title) + r".*?<tbody>(.*?)</tbody>", raw, re.S)
     if not m:
         return []
     clean = lambda s: html_mod.unescape(re.sub(r"<[^>]+>", "", s)).strip()
@@ -673,6 +673,19 @@ def _short_quota_name(name):
     return company + "标普" + eq + share
 
 
+def _short_ndx_name(name):
+    """纳斯达克100基金全名简写，如 天弘纳斯达克100指数发起(QDII)D -> 天弘纳指D。"""
+    m = re.match(r"^(.{2,4}?)(?:纳斯达克|纳指)", name)
+    company = m.group(1) if m else name[:2]
+    share = ""
+    for p in (r"([ACDEIF])人民币$", r"人民币([ACDEIF])$", r"([ACDEIF])\(人民币\)$", r"([ACDEIF])$"):
+        sm = re.search(p, name)
+        if sm:
+            share = sm.group(1)
+            break
+    return company + "纳指" + share
+
+
 def _load_quota_snapshot():
     try:
         with open(QUOTA_SNAPSHOT, "r", encoding="utf-8") as f:
@@ -682,17 +695,22 @@ def _load_quota_snapshot():
 
 
 def _save_quota_snapshot(snap):
+    """合并写入快照：标普(quota)与纳指(quota_ndx)等各自维护键，互不覆盖。"""
+    cur = _load_quota_snapshot()
+    if not isinstance(cur, dict):
+        cur = {}
+    cur.update(snap or {})
     try:
         with open(QUOTA_SNAPSHOT, "w", encoding="utf-8") as f:
-            json.dump(snap, f, ensure_ascii=False)
+            json.dump(cur, f, ensure_ascii=False)
     except Exception:
         pass
 
 
-def reminder_sp500_quota():
-    """以表格列出当前有额度的标普500场外基金（简称+渠道+限额），并标注较上次的变化。"""
+def _quota_section(title, heading, brief_label, short_fn, snap_key):
+    """通用：场外指数额度表。title=页面表标题，snap_key=快照键(quota/quota_ndx)。"""
     raw = _fetch_quota_html()
-    rows = _parse_sp500_quota(raw)
+    rows = _parse_quota_table(raw, title)
     if not rows:
         return None
 
@@ -702,7 +720,7 @@ def reminder_sp500_quota():
         dx_ok, zx_ok = _limit_text(dx), _limit_text(zx)
         if not dx_ok and not zx_ok:
             continue
-        short = _short_quota_name(name)
+        short = short_fn(name)
         only = ("仅代销" in remark or "无直销" in remark)
         # 额度生效日期：取备注里最新的公告日期（MM-DD 展示）
         dates = re.findall(r"\d{4}-\d{2}-\d{2}", remark)
@@ -715,12 +733,12 @@ def reminder_sp500_quota():
     # 与上次快照对比，标注变化（新开放）
     prev = _load_quota_snapshot()
     cur_map = {c: (d or "") + "|" + (z or "") for c, _s, d, z, _o, _dt in available}
+    prev_map = prev.get(snap_key) if isinstance(prev, dict) else None
     new_codes = []
-    if prev is not None:
-        prev_map = prev.get("quota", {}) if isinstance(prev, dict) else {}
+    if isinstance(prev_map, dict):
         new_codes = [c for c in cur_map if c not in prev_map]
-    _save_quota_snapshot({"date": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
-                          "quota": cur_map})
+    _save_quota_snapshot({snap_key: cur_map,
+                          "date": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")})
 
     # 实时校验：逐只查天天基金官方接口，判断"此刻能否真的买"。
     # 注意：专属渠道额度（如天弘D-腾讯理财通）在天天基金查不到，BUY=False 属正常，
@@ -764,15 +782,27 @@ def reminder_sp500_quota():
              "<thead>" + head + "</thead><tbody>" + "".join(trs) + "</tbody></table>")
 
     lines = ["✅ 当前可申购 " + str(len(available)) + " 只（单位：元/日）：", table]
-    if prev is None:
+    if not isinstance(prev_map, dict):
         lines.append("<span style=\"color:#999;font-size:11px;\">首次记录，下次起显示额度变化</span>")
     lines.append("<span style=\"color:#999;font-size:11px;\">实时状态抓取时刻：" + now_str
                  + "（天天基金官方接口）；额度表按基金公司公告每日整理，🟡渠道专属以销售平台实时显示为准</span>")
     body = "<br/>".join(lines)
-    brief = "标普500 " + str(len(available)) + " 只可申购"
+    brief = brief_label + " " + str(len(available)) + " 只可申购"
     if new_codes:
         brief += "，新增" + str(len(new_codes))
-    return "📊 标普500额度", body, brief
+    return heading, body, brief
+
+
+def reminder_sp500_quota():
+    """以表格列出当前有额度的标普500场外基金（简称+渠道+限额），并标注较上次的变化。"""
+    return _quota_section("场外标普500", "📊 标普500额度", "标普500",
+                          _short_quota_name, "quota")
+
+
+def reminder_ndx_quota():
+    """以表格列出当前有额度的纳斯达克100场外基金（简称+渠道+限额），并标注较上次的变化。"""
+    return _quota_section("场外纳斯达克100", "📊 纳斯达克100额度", "纳指100",
+                          _short_ndx_name, "quota_ndx")
 
 
 # 开关列表：想加 AQI / 待办，把对应函数名加进来即可
@@ -782,6 +812,7 @@ REMINDERS = [
     reminder_new_bonds,    # 今日可打新债（无则显示“无”）
     reminder_fund,         # 基金表格（008163/018043/007721/020712）
     reminder_sp500_quota,  # 标普500场外基金申购额度（含变化）
+    reminder_ndx_quota,    # 纳斯达克100场外基金申购额度（含变化）
     reminder_gold,         # 金价（上海金 + 伦敦金现）
     # reminder_aqi,        # 可选：空气质量
     # reminder_custom,     # 可选：自定义待办
