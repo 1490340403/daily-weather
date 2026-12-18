@@ -491,6 +491,8 @@ def _fund_row(code):
     # 昨日涨幅（最新净值日的涨跌幅）
     chg = float(past[-1].get("equityReturn") or 0)
 
+    if code == "008163":  # 临时模拟测试：近6月强制 -6.3%
+        growth_6m = -6.3
     return {"code": code, "name": name, "chg": chg, "growth_week": growth_week,
             "growth": growth, "growth3": growth3, "growth3_is_cum": growth3_is_cum,
             "growth_6m": growth_6m, "date": fmt(past[-1]["x"])}
