@@ -720,7 +720,7 @@ def _limit_text(v):
 
 
 def _short_quota_name(name):
-    """基金全名简写为「公司+标普[等权]+份额」，如 天弘标普500发起(QDII-FOF)D -> 天弘标普D。"""
+    """基金全名简写为「公司[+等权]+份额」（不含"标普"），如 天弘标普500发起(QDII-FOF)D -> 天弘D。"""
     m = re.match(r"^([^标]{1,4})标普", name)
     company = m.group(1) if m else name[:2]
     eq = "等权" if "等权重" in name else ""
@@ -730,11 +730,11 @@ def _short_quota_name(name):
         if sm:
             share = sm.group(1)
             break
-    return company + "标普" + eq + share
+    return company + eq + share
 
 
 def _short_ndx_name(name):
-    """纳斯达克100基金全名简写，如 天弘纳斯达克100指数发起(QDII)D -> 天弘纳指D。"""
+    """纳斯达克100基金全名简写（不含"纳指"），如 天弘纳斯达克100指数发起(QDII)D -> 天弘D。"""
     m = re.match(r"^(.{2,4}?)(?:纳斯达克|纳指)", name)
     company = m.group(1) if m else name[:2]
     share = ""
@@ -743,7 +743,7 @@ def _short_ndx_name(name):
         if sm:
             share = sm.group(1)
             break
-    return company + "纳指" + share
+    return company + share
 
 
 def _load_quota_snapshot():
