@@ -444,11 +444,6 @@ FUND_CODES = ["008163", "018043", "007721", "020712"]
 FUND_NAMES = {"008163": "南方红利50", "018043": "天弘纳指", "007721": "天弘标普",
               "020712": "华安日经225"}  # 表格显示简称；未配置的用全名
 
-# 回撤预警：基金代码 -> 触发阈值(%)。从近一年最高复权净值回落达到阈值时，表格内基金名称变红。
-# 复权口径用日增长率(equityReturn)累乘，规避分红除权造成的净值跳空。
-FUND_DROP_ALERT = {"008163": 10.0}
-DROP_RED = "#d32f2f"
-
 def _fund_row(code):
     """抓单只基金：名称 / 昨日涨幅 / 近一周 / 近一年(官方) / 近3年(官方,不足3年回退累计收益)。"""
     req = urllib.request.Request(
@@ -489,21 +484,9 @@ def _fund_row(code):
     # 昨日涨幅（最新净值日的涨跌幅）
     chg = float(past[-1].get("equityReturn") or 0)
 
-    # 近一年最大回撤：用日增长率(equityReturn)累乘得复权净值，规避分红除权跳空。
-    # 取近一年最高点到最新净值的跌幅（负值），用于"连续下跌达阈值则名称变红"。
-    eq = [p for p in nw if p["x"] >= one_year_ago]
-    curve = []
-    v = 1.0
-    for p in eq:
-        er = p.get("equityReturn")
-        v *= (1.0 + float(er) / 100.0)
-        curve.append(v)
-    peak = max(curve) if curve else None
-    drop = (curve[-1] / peak - 1) * 100 if peak else None  # 负值=自高点回撤
-
     return {"code": code, "name": name, "chg": chg, "growth_week": growth_week,
             "growth": growth, "growth3": growth3, "growth3_is_cum": growth3_is_cum,
-            "drop": drop, "date": fmt(past[-1]["x"])}
+            "date": fmt(past[-1]["x"])}
 
 
 def _fund_cell(v):
@@ -562,14 +545,8 @@ def reminder_fund():
         g3cell = _fund_cell(r["growth3"]) if r["growth3"] is not None else "-"
         if r.get("growth3_is_cum"):
             g3cell += "<br/>" + small % "累计"
-        # 回撤达阈值：基金名称变红（如南方红利50 自近一年高点回落≥10%）
-        name_html = r["name"]
-        thr = FUND_DROP_ALERT.get(r["code"])
-        if thr is not None and r.get("drop") is not None and r["drop"] <= -thr:
-            name_html = ("<span style=\"color:" + DROP_RED + ";font-weight:600;\">"
-                         + name_html + "</span>")
         cells = [
-            name_html + "<br/>" + small % (r["code"] + " · " + r["date"]),
+            r["name"] + "<br/>" + small % (r["code"] + " · " + r["date"]),
             _fund_cell(r["chg"]),
             _fund_cell(r["growth_week"]) if r["growth_week"] is not None else "-",
             _fund_cell(r["growth"]),
