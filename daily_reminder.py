@@ -710,8 +710,9 @@ def _save_quota_snapshot(snap):
         pass
 
 
-def _quota_section(title, heading, brief_label, short_fn, snap_key):
-    """通用：场外指数额度表。title=页面表标题，snap_key=快照键(quota/quota_ndx)。"""
+def _quota_section(title, heading, brief_label, short_fn, snap_key, min_limit=0):
+    """通用：场外指数额度表。title=页面表标题，snap_key=快照键(quota/quota_ndx)。
+    min_limit>0 时只保留代销/直销额度较大者 >= min_limit 的基金（如纳指只看≥20元）。"""
     raw = _fetch_quota_html()
     rows = _parse_quota_table(raw, title)
     if not rows:
@@ -723,6 +724,11 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
         dx_ok, zx_ok = _limit_text(dx), _limit_text(zx)
         if not dx_ok and not zx_ok:
             continue
+        # 额度门槛：代销/直销取较大者，低于 min_limit 的过滤掉（如纳指只看≥20元）
+        if min_limit > 0:
+            caps = [int(x.replace("元", "")) for x in (dx_ok, zx_ok) if x]
+            if not caps or max(caps) < min_limit:
+                continue
         short = short_fn(name)
         only = ("仅代销" in remark or "无直销" in remark)
         # 额度生效日期：取备注里最新的公告日期（MM-DD 展示）
@@ -806,7 +812,8 @@ def _quota_section(title, heading, brief_label, short_fn, snap_key):
     table = ("<table style=\"border-collapse:collapse;width:100%;font-size:13px;\">"
              "<thead>" + head + "</thead><tbody>" + "".join(trs) + "</tbody></table>")
 
-    lines = ["✅ 当前可申购 " + str(len(available)) + " 只（单位：元/日）：", table]
+    scope = ("额度≥" + str(min_limit) + "元、" if min_limit > 0 else "")
+    lines = ["✅ 当前" + scope + "可申购 " + str(len(available)) + " 只（单位：元/日）：", table]
     if not isinstance(prev_map, dict):
         lines.append("<span style=\"color:#999;font-size:11px;\">首次记录，下次起显示额度变化</span>")
     lines.append("<span style=\"color:#999;font-size:11px;\">费率为管理费+托管费（部分含销售服务费），"
@@ -827,9 +834,9 @@ def reminder_sp500_quota():
 
 
 def reminder_ndx_quota():
-    """以表格列出当前有额度的纳斯达克100场外基金（简称+渠道+限额），并标注较上次的变化。"""
-    return _quota_section("场外纳斯达克100", "📊 纳斯达克100额度", "纳指100",
-                          _short_ndx_name, "quota_ndx")
+    """以表格列出当前额度≥20元/日、可申购的纳斯达克100场外基金（简称+渠道+限额+费率）。"""
+    return _quota_section("场外纳斯达克100", "📊 纳斯达克100额度", "纳指100(≥20元)",
+                          _short_ndx_name, "quota_ndx", min_limit=20)
 
 
 # 开关列表：想加 AQI / 待办，把对应函数名加进来即可
